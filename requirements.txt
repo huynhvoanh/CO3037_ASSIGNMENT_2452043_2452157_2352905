@@ -1,0 +1,14 @@
+# Python dependencies for PC Local IoT Gateway, AI Training & Streamlit Dashboard
+# Pure CPU lightweight stack — runs on any Windows/Linux/macOS laptop (no CUDA/GPU required!)
+numpy>=2.0.0
+pandas>=2.2.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
+matplotlib>=3.9.0
+streamlit>=1.50.0
+plotly>=5.24.0
+paho-mqtt>=1.6.1
+python-dotenv>=1.0.0
+pyserial>=3.5
+PyYAML>=6.0.1
+pytest>=8.0.0

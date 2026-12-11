@@ -1,0 +1,54 @@
+# =========================================================================
+# Security: NEVER commit real Wi-Fi credentials, CoreIOT tokens, or API keys
+# =========================================================================
+.env
+firmware/include/config.h
+firmware/*/include/config.h
+gateway/config.yaml
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# PlatformIO / ESP-IDF build artifacts
+.pio/
+firmware/**/.pio/
+firmware/**/build/
+*.elf
+*.map
+
+# Runtime state, logs, local calibration outputs & temporary snapshots
+gateway/runtime/
+ai_training/dataset/real/
+ai_training/models/fall_rf_model_generic.joblib
+*.log
+*.sqlite3
+*.db
+
+# LaTeX auxiliary build files (keep .tex and final .pdf)
+*.aux
+*.fdb_latexmk
+*.fls
+*.lof
+*.lot
+*.out
+*.synctex.gz
+*.toc
+diagrams/_render_all.html
+diagrams_en/_render_all.html
+diagrams_en/all_drawio_full.png
+
+# Exclude legacy Vietnamese-only duplicates (English report & diagrams_en are tracked)
+spec_btl_iot_fall_detection.tex
+spec_btl_iot_fall_detection.pdf
+diagrams/
+graphics/drawio_*.png
+graphics/chapter4_distance_accuracy_chart.png
+
+# OS files
+.DS_Store
+Thumbs.db
