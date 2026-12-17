@@ -1,14 +1,3 @@
-"""
-Simple Wi-Fi CSI Disturbance Dataset Generator (`T05`).
-
-Generates realistic 2.0-second windows (40 frames @ 20 Hz, 52 active subcarriers)
-for 4 room activity classes and saves them directly as inspectable CSV files:
-  - `EMPTY`      : Quiet room (flat wave + mild background noise)
-  - `STATIONARY` : Person sitting/sleeping (gentle breathing + occasional fast sit hard-negative)
-  - `WALKING`    : Continuous movement across the entire 2-second window
-  - `FALL`       : Sudden sharp wave surge (0.35-0.65s) followed immediately by stillness on the floor
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -34,114 +23,113 @@ def synthesize_csi_window(
     temp_c: float | None = None,
     humi_rh: float | None = None,
 ) -> dict:
-    """
-    Synthesize one 2.0-second CSI amplitude window (40 x 52 floats) with intuitive room dynamics.
-    """
     if label not in CLASS_NAMES:
         raise ValueError(f"Unknown label: {label}")
 
-    t = np.arange(WINDOW_SAMPLES, dtype=np.float64) / FS_CSI_HZ  # 0.00s .. 1.95s
+    t = np.arange(WINDOW_SAMPLES, dtype=np.float64) / FS_CSI_HZ
     dist = float(distance_m if distance_m is not None else rng.uniform(1.0, 3.2))
     is_nlos = bool(nlos if nlos is not None else (rng.random() < 0.20))
     room_temp = float(temp_c if temp_c is not None else rng.uniform(24.0, 33.0))
     room_humi = float(humi_rh if humi_rh is not None else rng.uniform(52.0, 86.0))
 
-    # Attenuation factor for distance and wall obstacle (NLOS)
     dist_scale = (1.8 / max(0.9, dist)) ** 0.65 * (0.78 if is_nlos else 1.0)
 
-    # Static baseline across 52 subcarriers (smooth frequency shape of the room)
+    base_level = float(rng.uniform(11.0, 34.0))
+    agc_scale = base_level / 28.0
+    motion_scale = 0.55 + 0.45 * agc_scale
+
     sc_axis = np.linspace(0.0, 1.0, NUM_SUBCARRIERS)
     baseline = (
-        rng.uniform(24.0, 34.0)
-        + 4.0 * np.sin(2.0 * np.pi * rng.uniform(0.8, 2.2) * sc_axis + rng.uniform(0, 6.28))
+        base_level
+        + (2.0 + 2.0 * agc_scale) * np.sin(2.0 * np.pi * rng.uniform(0.8, 2.2) * sc_axis + rng.uniform(0, 6.28))
     )
-    # Random per-subcarrier sensitivity weights
     sc_weights = 0.65 + 0.70 * np.abs(
         np.sin(np.pi * rng.uniform(1.0, 3.0) * sc_axis + rng.uniform(0, 6.28))
     )
+    if rng.random() < 0.50:
+        sc_weights = sc_weights * rng.choice([-1.0, 1.0], size=NUM_SUBCARRIERS)
 
     amps = np.tile(baseline, (WINDOW_SAMPLES, 1))
     subtype = hard_negative or "standard"
 
     if label == "EMPTY":
-        # Only tiny thermal noise (plus very subtle AC/fan vibration in 20% of cases)
         if hard_negative == "fan_airflow" or (hard_negative is None and rng.random() < 0.20):
             subtype = "fan_airflow"
-            fan_wave = 0.45 * np.sin(2.0 * np.pi * rng.uniform(0.6, 1.2) * t)
+            fan_wave = 0.35 * motion_scale * np.sin(2.0 * np.pi * rng.uniform(0.6, 1.2) * t)
             amps += fan_wave[:, None] * sc_weights[None, :]
-        noise_std = rng.uniform(0.30, 0.65)
+        noise_std = rng.uniform(0.32, 0.72)
 
     elif label == "STATIONARY":
-        # Gentle chest breathing (0.20 - 0.48 Hz)
-        f_breath = rng.uniform(0.20, 0.48)
-        breath = rng.uniform(0.9, 2.0) * dist_scale * np.sin(2.0 * np.pi * f_breath * t + rng.uniform(0, 6.28))
+        f_breath = rng.uniform(0.20, 0.55)
+        breath = (
+            rng.uniform(0.85, 2.10)
+            * dist_scale
+            * motion_scale
+            * np.sin(2.0 * np.pi * f_breath * t + rng.uniform(0, 6.28))
+        )
         amps += breath[:, None] * sc_weights[None, :]
 
-        if hard_negative == "sit_fast" or (hard_negative is None and rng.random() < 0.22):
-            # Hard negative: sitting down quickly -> moderate bump + continued seated fidgeting afterwards
+        if hard_negative == "sit_fast" or (hard_negative is None and rng.random() < 0.25):
             subtype = "sit_fast"
-            t0 = rng.uniform(0.45, 1.05)
-            bump = np.exp(-0.5 * ((t - t0) / 0.16) ** 2) * rng.uniform(3.5, 6.2) * dist_scale
+            t0 = rng.uniform(0.45, 1.15)
+            bump = np.exp(-0.5 * ((t - t0) / 0.16) ** 2) * rng.uniform(3.2, 5.8) * dist_scale * motion_scale
             fidget = np.where(
-                t > t0 + 0.20,
-                rng.uniform(1.1, 2.2) * dist_scale * np.sin(2.0 * np.pi * rng.uniform(1.2, 2.5) * t),
+                t > t0 + 0.18,
+                rng.uniform(1.1, 2.3) * dist_scale * motion_scale * np.sin(2.0 * np.pi * rng.uniform(1.2, 2.6) * t),
                 0.0,
             )
             amps += (bump + fidget)[:, None] * sc_weights[None, :]
-        noise_std = rng.uniform(0.45, 0.85)
+        noise_std = rng.uniform(0.38, 0.78)
 
     elif label == "WALKING":
-        # Continuous rhythmic wave fluctuation across the ENTIRE 2-second window
-        f_step = rng.uniform(1.2, 3.2)
+        f_step = rng.uniform(1.2, 3.4)
         ph0 = rng.uniform(0, 6.28)
-        walk_amp = rng.uniform(4.2, 8.2) * dist_scale
+        walk_amp = rng.uniform(3.2, 8.2) * dist_scale * motion_scale
         walk_wave = (
             walk_amp * np.sin(2.0 * np.pi * f_step * t + ph0)
             + 0.45 * walk_amp * np.cos(2.0 * np.pi * (2.0 * f_step) * t + ph0 + 0.8)
         )
-        # Slowly varying envelope so walking stays active from start to end
-        envelope = 0.75 + 0.25 * np.sin(2.0 * np.pi * 0.55 * t + rng.uniform(0, 6.28))
+        envelope = 0.72 + 0.28 * np.sin(2.0 * np.pi * 0.55 * t + rng.uniform(0, 6.28))
         amps += (walk_wave * envelope)[:, None] * sc_weights[None, :]
-        noise_std = rng.uniform(0.55, 1.05)
+        noise_std = rng.uniform(0.45, 0.95)
 
     elif label == "FALL":
-        # Key physical pattern of a fall:
-        #   1) Brief pre-fall sway
-        #   2) Sudden high-amplitude impact surge (duration 0.35 - 0.65 s)
-        #   3) Abrupt stillness on the floor until the end of the 2-second window
-        t_start = rng.uniform(0.25, 0.75)
-        fall_dur = rng.uniform(0.35, 0.60)
+        fall_dur = rng.uniform(0.24, 0.55)
+        t_start = rng.uniform(0.20, 1.52 - fall_dur)
         t_impact = t_start + fall_dur
 
         fall_sig = np.zeros_like(t)
         pre_mask = t < t_start
-        fall_sig[pre_mask] = rng.uniform(0.8, 1.8) * dist_scale * np.sin(2.0 * np.pi * 1.6 * t[pre_mask])
+        fall_sig[pre_mask] = rng.uniform(0.5, 1.6) * dist_scale * motion_scale * np.sin(2.0 * np.pi * 1.5 * t[pre_mask])
 
         burst_mask = (t >= t_start) & (t <= t_impact)
-        tau = (t[burst_mask] - t_start) / fall_dur
-        burst_amp = rng.uniform(11.5, 19.0) * dist_scale
-        # Sharp acceleration oscillation peaking right at floor impact
-        fall_sig[burst_mask] = (
-            burst_amp * (np.sin(np.pi * tau) ** 0.75) * np.sin(2.0 * np.pi * rng.uniform(3.5, 6.5) * (t[burst_mask] - t_start) + 0.6)
-        )
+        tau = (t[burst_mask] - t_start) / max(fall_dur, 1e-3)
+        burst_amp = rng.uniform(8.0, 18.5) * dist_scale * motion_scale
 
-        # Post-impact stillness on the floor (very quiet tail!)
+        if rng.random() < 0.35:
+            subtype = "fast_slump"
+            polarity = float(rng.choice([-1.0, 1.0]))
+            fall_sig[burst_mask] = polarity * burst_amp * (np.sin(np.pi * tau) ** 0.70)
+        else:
+            fall_sig[burst_mask] = (
+                burst_amp
+                * (np.sin(np.pi * tau) ** 0.75)
+                * np.sin(2.0 * np.pi * rng.uniform(3.2, 6.2) * (t[burst_mask] - t_start) + 0.6)
+            )
+
         post_mask = t > t_impact
-        shock = np.exp(-(t[post_mask] - t_impact) / 0.06)
-        fall_sig[post_mask] = 0.25 * burst_amp * shock + 0.25 * np.sin(2.0 * np.pi * 0.3 * t[post_mask])
+        shock = np.exp(-(t[post_mask] - t_impact) / 0.055)
+        fall_sig[post_mask] = 0.22 * burst_amp * shock + 0.20 * motion_scale * np.sin(2.0 * np.pi * 0.3 * t[post_mask])
 
-        # Slight static baseline shift after body lands on the floor
-        floor_shift = np.where(t > t_impact, rng.uniform(1.5, 3.5) * dist_scale, 0.0)
+        floor_shift = np.where(t > t_impact, rng.uniform(1.4, 3.8) * dist_scale * motion_scale, 0.0)
         amps += (fall_sig + floor_shift)[:, None] * sc_weights[None, :]
-        noise_std = rng.uniform(0.35, 0.70)
+        noise_std = rng.uniform(0.32, 0.68)
 
-    # Add realistic Gaussian noise
     amps += rng.normal(0.0, noise_std, size=amps.shape)
 
-    # Inject 1 random single-frame RF spike in 25% of windows (smoothed by Moving Average!)
     if rng.random() < 0.25:
         spike_idx = int(rng.integers(1, WINDOW_SAMPLES - 1))
-        amps[spike_idx] += rng.uniform(3.0, 6.0)
+        amps[spike_idx] += rng.uniform(2.5, 5.5) * motion_scale
 
     amps = np.clip(amps, 0.5, 120.0).astype(np.float32)
     rssi_dbm = int(
@@ -156,15 +144,11 @@ def synthesize_csi_window(
         "temp_c": round(room_temp, 2),
         "humi_rh": round(room_humi, 2),
         "rssi_dbm": rssi_dbm,
-        "amps_52": amps,  # shape (40, 52) float32
+        "amps_52": amps,
     }
 
 
-def generate_csv_dataset(output_dir: Path, samples_per_class: int = 300, seed: int = 2026) -> dict:
-    """
-    Generate labeled CSV files (`empty.csv`, `stationary.csv`, `walking.csv`, `fall.csv`)
-    for `T05` and `T09` scikit-learn training.
-    """
+def generate_csv_dataset(output_dir: Path, samples_per_class: int = 800, seed: int = 2026) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
 
@@ -214,7 +198,7 @@ def generate_csv_dataset(output_dir: Path, samples_per_class: int = 300, seed: i
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate labeled 20 Hz Wi-Fi CSI CSV dataset (T05)")
     parser.add_argument("--out-dir", type=Path, default=Path(__file__).parent / "dataset")
-    parser.add_argument("--samples-per-class", type=int, default=300)
+    parser.add_argument("--samples-per-class", type=int, default=800)
     parser.add_argument("--seed", type=int, default=2026)
     args = parser.parse_args()
 
