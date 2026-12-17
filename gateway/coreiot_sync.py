@@ -22,7 +22,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import paho.mqtt.client as mqtt
 
@@ -146,7 +146,7 @@ class CoreIOTGatewaySync:
         node2_name: str = "YoloUNO_Node2_Rx",
         device_profile: str = "Smart_Room_Fall_Profile",
         runtime_dir: Path | str = "gateway/runtime",
-        on_rpc_callback: Callable[[str, str, dict], dict] | None = None,
+        on_rpc_callback: Callable[[str, str, Any], Any] | None = None,
     ) -> None:
         self.host = os.environ.get("COREIOT_HOST", host)
         self.port = int(os.environ.get("COREIOT_PORT", port))
@@ -162,6 +162,7 @@ class CoreIOTGatewaySync:
         self.is_mock_mode = (not self.gateway_token) or self.gateway_token.startswith("REPLACE_")
         self.connected = False
         self.published_count = 0
+        self._pending_node2_attrs: dict[str, Any] = {}
         self._lock = threading.Lock()
         self._client: mqtt.Client | None = None
 
@@ -213,6 +214,12 @@ class CoreIOTGatewaySync:
                 json.dumps({"device": self.node2_name, "type": self.device_profile}),
                 qos=1,
             )
+            if self._pending_node2_attrs:
+                client.publish(
+                    "v1/gateway/attributes",
+                    json.dumps({self.node2_name: self._pending_node2_attrs}),
+                    qos=1,
+                )
             print(f"[CoreIOT T15] Connected to {self.host}:{self.port} & registered child nodes!")
 
     def _on_disconnect(self, client, userdata, *args) -> None:
@@ -224,19 +231,22 @@ class CoreIOTGatewaySync:
         except Exception:
             return
 
-        self._log_journal(f"DOWNLINK:{msg.topic}", payload)
-
         if msg.topic == "v1/gateway/rpc" and self.on_rpc_callback is not None:
-            dev = str(payload.get("device", self.node2_name))
             data = payload.get("data", {})
+            if not isinstance(data, dict) or "method" not in data:
+                return
+            self._log_journal(f"DOWNLINK:{msg.topic}", payload)
+            dev = str(payload.get("device", self.node2_name))
             req_id = data.get("id", 0)
             method = str(data.get("method", ""))
             params = data.get("params", {})
             reply = self.on_rpc_callback(dev, method, params)
             resp_pkt = {"device": dev, "id": req_id, "data": reply}
             client.publish("v1/gateway/rpc", json.dumps(resp_pkt), qos=1)
+            self._log_journal("UPLINK:v1/gateway/rpc_resp", resp_pkt)
 
         elif msg.topic == "v1/gateway/attributes" and self.on_rpc_callback is not None:
+            self._log_journal(f"DOWNLINK:{msg.topic}", payload)
             dev = str(payload.get("device", self.node2_name))
             attrs = payload.get("data", {})
             self.on_rpc_callback(dev, "sharedAttributesUpdate", attrs)
@@ -257,17 +267,27 @@ class CoreIOTGatewaySync:
             self.published_count += 1
         return gateway_payload
 
+    def publish_device_telemetry(self, device_name: str, values: dict) -> dict:
+        """Immediately publish single-device telemetry (e.g. `alarm_active` after Switch toggle)."""
+        ts_ms = int(time.time() * 1000)
+        payload = {device_name: [{"ts": ts_ms, "values": values}]}
+        if self._client is not None and not self.is_mock_mode and self.connected:
+            self._client.publish("v1/gateway/telemetry", json.dumps(payload, ensure_ascii=False), qos=1)
+        self._log_journal("v1/gateway/telemetry", payload)
+        return payload
+
     def publish_gateway_attributes(self, node2_attrs: dict) -> None:
+        self._pending_node2_attrs.update(node2_attrs)
         payload = {self.node2_name: node2_attrs}
         if self._client is not None and not self.is_mock_mode and self.connected:
             self._client.publish("v1/gateway/attributes", json.dumps(payload), qos=1)
         self._log_journal("v1/gateway/attributes", payload)
 
-    def inject_simulated_rpc(self, device: str, method: str, params: dict | bool | float) -> dict:
+    def inject_simulated_rpc(self, device: str, method: str, params: Any = None) -> Any:
         """Allow Local UI / Tests to verify downlink RPC handling (`T08`)."""
         self._log_journal("DOWNLINK:v1/gateway/rpc", {"device": device, "data": {"method": method, "params": params}})
         if self.on_rpc_callback is not None:
-            return self.on_rpc_callback(device, method, {"value": params} if not isinstance(params, dict) else params)
+            return self.on_rpc_callback(device, method, params)
         return {"ok": False}
 
     def _log_journal(self, topic: str, payload: dict) -> None:

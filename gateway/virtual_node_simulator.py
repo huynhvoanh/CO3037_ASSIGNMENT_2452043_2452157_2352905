@@ -82,16 +82,30 @@ class VirtualYoloUnoCluster:
     def apply_rpc_line(self, line: str) -> None:
         """Handle downlink RPC commands from PC Local Gateway (`T08`)."""
         line = line.strip()
+        clear_ctrl_scenario = False
         with self._lock:
             if line.startswith("RPC:ALARM:"):
                 on = line.endswith("1") or line.lower().endswith("true") or line.upper().endswith("ON")
                 self.state["alarm_active"] = on
                 if not on:
                     self.state["sos_manual"] = False
+                    if self.state["scenario"] in ("SOS_BUTTON_HOLD", "FALL_EMERGENCY"):
+                        self.state["scenario"] = "STATIONARY"
+                        clear_ctrl_scenario = True
             elif line.startswith("RPC:SCENARIO:"):
                 sc = line.split(":", 2)[2].strip()
                 if sc in self.SCENARIOS:
                     self.state["scenario"] = sc
+
+        if clear_ctrl_scenario and self.control_file.exists():
+            try:
+                ctrl = json.loads(self.control_file.read_text(encoding="utf-8-sig"))
+                if ctrl.get("scenario") in ("SOS_BUTTON_HOLD", "FALL_EMERGENCY"):
+                    ctrl["scenario"] = "STATIONARY"
+                    ctrl["alarm_cmd"] = None
+                    self.control_file.write_text(json.dumps(ctrl), encoding="utf-8")
+            except Exception:
+                pass
 
     def generate_one_step_packet(self) -> dict:
         """Generate one 2.0-second simulated window (40 x 52 CSI amplitudes + DHT20 temp/humi)."""
