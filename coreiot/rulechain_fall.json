@@ -1,7 +1,7 @@
 {
   "ruleChain": {
     "additionalInfo": {
-      "description": "HCMUT IoT HK261 - Complete Fall & SOS Alert RuleChain with Dashboard RPC & Telegram (T12, T13)"
+      "description": "HCMUT IoT HK261 - Deduplicated Fall & SOS Alert RuleChain with Dashboard RPC & Telegram (T12, T13)"
     },
     "name": "Smart_Room_Fall_Alert_RuleChain",
     "type": "CORE",
@@ -71,7 +71,7 @@
       },
       {
         "additionalInfo": {
-          "description": "Simple condition check: FALL or SOS (T12)",
+          "description": "Condition check: FALL (>= threshold) or manual SOS (T12)",
           "layoutX": 780,
           "layoutY": 120
         },
@@ -94,14 +94,14 @@
         "debugMode": true,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "if (msg.sos_triggered === true) {\n    msg.alarm_type = 'CRITICAL_SOS_EMERGENCY';\n    msg.text = '[SOS EMERGENCY] Manual SOS button was held on Node 2! Room Temp: ' + msg.room_temp_c + 'C.';\n} else {\n    msg.alarm_type = 'CRITICAL_FALL_EMERGENCY';\n    msg.text = '[FALL EMERGENCY] Human FALL detected in the monitored room! AI Confidence: ' + Math.round(Number(msg.ai_conf || 0) * 100) + '%, Room Temp: ' + msg.room_temp_c + 'C.';\n}\nmetadata.alarm_type = msg.alarm_type;\nreturn {msg: msg, metadata: metadata, msgType: msgType};"
+          "jsScript": "var tempStr = (msg.room_temp_c !== undefined && msg.room_temp_c !== null) ? Number(msg.room_temp_c).toFixed(1) + 'C' : 'N/A';\nvar humiStr = (msg.room_humi_rh !== undefined && msg.room_humi_rh !== null) ? Number(msg.room_humi_rh).toFixed(1) + '%' : 'N/A';\nif (msg.sos_triggered === true) {\n    msg.alarm_type = 'CRITICAL_SOS_EMERGENCY';\n    msg.text = '[SOS EMERGENCY] Manual SOS button was held on Node 2! Room Temp: ' + tempStr + ', Humidity: ' + humiStr + '.';\n} else {\n    msg.alarm_type = 'CRITICAL_FALL_EMERGENCY';\n    msg.text = '[FALL EMERGENCY] Human FALL detected in the monitored room! AI Confidence: ' + Math.round(Number(msg.ai_conf || 0) * 100) + '%, Room Temp: ' + tempStr + ', Humidity: ' + humiStr + '.';\n}\nmetadata.alarm_type = msg.alarm_type;\nmetadata.alert_text = msg.text;\nreturn {msg: msg, metadata: metadata, msgType: msgType};"
         }
       },
       {
         "additionalInfo": {
-          "description": "Create persistent CoreIOT Alarm on Dashboard (T11, T12)",
-          "layoutX": 1360,
-          "layoutY": 40
+          "description": "Create persistent CoreIOT Alarm (fires Created relation ONCE per incident -> zero spam!)",
+          "layoutX": 1340,
+          "layoutY": 120
         },
         "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
         "name": "Create CoreIOT Alarm",
@@ -119,9 +119,9 @@
       },
       {
         "additionalInfo": {
-          "description": "Load telegramBotToken & telegramChatId from Node 2 Server Attributes",
-          "layoutX": 1360,
-          "layoutY": 160
+          "description": "Load telegramBotToken & telegramChatId from Node 2 Server Attributes (only on Created)",
+          "layoutX": 1620,
+          "layoutY": 60
         },
         "type": "org.thingsboard.rule.engine.metadata.TbGetAttributesNode",
         "name": "Load Telegram Config",
@@ -140,9 +140,23 @@
       },
       {
         "additionalInfo": {
+          "description": "Format Telegram JSON body {text: ...} from Created alarm details",
+          "layoutX": 1880,
+          "layoutY": 60
+        },
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "Build Telegram Body",
+        "debugMode": false,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "var alertText = (msg.details && msg.details.text) ? msg.details.text : (metadata.alert_text || '[EMERGENCY] Fall or SOS detected!');\nreturn {msg: {text: alertText}, metadata: metadata, msgType: msgType};"
+        }
+      },
+      {
+        "additionalInfo": {
           "description": "Send emergency message via Telegram Bot REST API (T13)",
-          "layoutX": 1660,
-          "layoutY": 160
+          "layoutX": 2140,
+          "layoutY": 60
         },
         "type": "org.thingsboard.rule.engine.rest.TbRestApiCallNode",
         "name": "Send Telegram Alert (T13)",
@@ -151,21 +165,25 @@
           "restEndpointUrlPattern": "https://api.telegram.org/bot${ss_telegramBotToken}/sendMessage?chat_id=${ss_telegramChatId}",
           "requestMethod": "POST",
           "useSimpleClientHttpFactory": true,
+          "ignoreRequestBody": false,
           "readTimeoutMs": 5000,
           "maxParallelRequestsCount": 10,
           "headers": {
             "Content-Type": "application/json"
+          },
+          "credentials": {
+            "type": "anonymous"
           }
         }
       },
       {
         "additionalInfo": {
-          "description": "Format Downlink RPC JSON {method: setAlarm, params: true}",
-          "layoutX": 1360,
-          "layoutY": 280
+          "description": "Format Downlink RPC JSON {method: setAlarm, params: true} (fires ONCE per new alarm)",
+          "layoutX": 1620,
+          "layoutY": 220
         },
         "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
-        "name": "Build Buzzer RPC",
+        "name": "Build Alert RPC",
         "debugMode": false,
         "configuration": {
           "scriptLang": "JS",
@@ -174,12 +192,12 @@
       },
       {
         "additionalInfo": {
-          "description": "Send Downlink RPC to Gateway -> Node 2 to turn ON buzzer (T08, T15)",
-          "layoutX": 1660,
-          "layoutY": 280
+          "description": "Send Downlink RPC to Gateway -> Node 2 to activate LCD & Traffic Light alert (T08, T15)",
+          "layoutX": 1880,
+          "layoutY": 220
         },
         "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
-        "name": "Turn ON Buzzer via RPC",
+        "name": "Activate Node 2 Alert via RPC",
         "debugMode": false,
         "configuration": {
           "timeoutInSeconds": 10
@@ -193,10 +211,11 @@
       {"fromIndex": 1, "toIndex": 4, "type": "Success"},
       {"fromIndex": 4, "toIndex": 5, "type": "True"},
       {"fromIndex": 5, "toIndex": 6, "type": "Success"},
-      {"fromIndex": 5, "toIndex": 7, "type": "Success"},
+      {"fromIndex": 6, "toIndex": 7, "type": "Created"},
       {"fromIndex": 7, "toIndex": 8, "type": "Success"},
-      {"fromIndex": 5, "toIndex": 9, "type": "Success"},
-      {"fromIndex": 9, "toIndex": 10, "type": "Success"}
+      {"fromIndex": 8, "toIndex": 9, "type": "Success"},
+      {"fromIndex": 6, "toIndex": 10, "type": "Created"},
+      {"fromIndex": 10, "toIndex": 11, "type": "Success"}
     ],
     "ruleChainConnections": null
   }

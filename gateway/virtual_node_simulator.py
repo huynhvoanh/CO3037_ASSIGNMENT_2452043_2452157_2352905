@@ -1,17 +1,18 @@
 """
-Hardware-Free Virtual YoloUNO #1 + YoloUNO #2 Simulator.
+Hardware-Free Virtual YoloUNO #1 + YoloUNO #2 Simulator (Hardened v1.3).
 
 Allows running, demoing, and testing the full Smart Fall Detection & Room Monitoring system
-BEFORE purchasing the physical ESP32-S3 (YoloUNO) boards:
+without physical ESP32-S3 boards:
   - Node 1 (`YoloUNO #1 - Tx`): I2C DHT20 temperature & humidity (`T01`) + ESP-NOW 20 Hz (`T06`)
   - Node 2 (`YoloUNO #2 - Rx`): 52 Wi-Fi CSI amplitudes over TCP Serial Bridge (`127.0.0.1:19550`),
-    SOS button simulation, and Buzzer/LED alarm controlled via `RPC:ALARM:1` / `RPC:ALARM:0` (`T08`).
+    SOS button simulation, and Local Alert controlled via `RPC:ALARM:1` / `RPC:ALARM:0` (`T08`).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 import threading
@@ -27,8 +28,29 @@ from csi_data_generator import synthesize_csi_window  # noqa: E402
 from csi_signal_features import WINDOW_SAMPLES  # noqa: E402
 
 
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        for _ in range(5):
+            try:
+                tmp.replace(path)
+                return
+            except PermissionError:
+                time.sleep(0.015)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    except OSError:
+        pass
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 class VirtualYoloUnoCluster:
-    """Emulates Node 1 (DHT20 + ESP-NOW 20 Hz) and Node 2 (CSI Serial + Buzzer/SOS)."""
+    """Emulates Node 1 (DHT20 + ESP-NOW 20 Hz) and Node 2 (CSI Serial + Alert/SOS)."""
 
     SCENARIOS = [
         "EMPTY",           # Empty quiet room
@@ -54,6 +76,7 @@ class VirtualYoloUnoCluster:
         self._lock = threading.Lock()
         self._stop_evt = threading.Event()
         self._clients: list[socket.socket] = []
+        self._last_ctrl_mtime_ns: int = 0
 
         self.state = {
             "scenario": "STATIONARY",
@@ -79,57 +102,63 @@ class VirtualYoloUnoCluster:
             else:
                 self.state["sos_manual"] = False
 
+    def _sync_control_file_locked(self) -> None:
+        payload = {
+            "scenario": self.state["scenario"],
+            "distance_m": self.state["distance_m"],
+            "nlos": self.state["nlos"],
+            "alarm_cmd": None,
+        }
+        _write_json_atomic(self.control_file, payload)
+        try:
+            self._last_ctrl_mtime_ns = self.control_file.stat().st_mtime_ns
+        except OSError:
+            pass
+
     def apply_rpc_line(self, line: str) -> None:
         """Handle downlink RPC commands from PC Local Gateway (`T08`)."""
         line = line.strip()
-        clear_ctrl_scenario = False
         with self._lock:
             if line.startswith("RPC:ALARM:"):
-                on = line.endswith("1") or line.lower().endswith("true") or line.upper().endswith("ON")
+                arg = line[10:].strip().upper()
+                on = arg in ("1", "TRUE", "ON")
                 self.state["alarm_active"] = on
                 if not on:
                     self.state["sos_manual"] = False
                     if self.state["scenario"] in ("SOS_BUTTON_HOLD", "FALL_EMERGENCY"):
                         self.state["scenario"] = "STATIONARY"
-                        clear_ctrl_scenario = True
+                        self._sync_control_file_locked()
             elif line.startswith("RPC:SCENARIO:"):
                 sc = line.split(":", 2)[2].strip()
                 if sc in self.SCENARIOS:
                     self.state["scenario"] = sc
 
-        if clear_ctrl_scenario and self.control_file.exists():
-            try:
-                ctrl = json.loads(self.control_file.read_text(encoding="utf-8-sig"))
-                if ctrl.get("scenario") in ("SOS_BUTTON_HOLD", "FALL_EMERGENCY"):
-                    ctrl["scenario"] = "STATIONARY"
-                    ctrl["alarm_cmd"] = None
-                    self.control_file.write_text(json.dumps(ctrl), encoding="utf-8")
-            except Exception:
-                pass
-
     def generate_one_step_packet(self) -> dict:
         """Generate one 2.0-second simulated window (40 x 52 CSI amplitudes + DHT20 temp/humi)."""
-        if self.control_file.exists():
-            try:
-                ctrl = json.loads(self.control_file.read_text(encoding="utf-8-sig"))
-                with self._lock:
-                    if "scenario" in ctrl and ctrl["scenario"] in self.SCENARIOS:
-                        self.state["scenario"] = ctrl["scenario"]
-                    if "distance_m" in ctrl:
-                        self.state["distance_m"] = float(ctrl["distance_m"])
-                    if "nlos" in ctrl:
-                        self.state["nlos"] = bool(ctrl["nlos"])
-                    if "alarm_cmd" in ctrl and ctrl["alarm_cmd"] is not None:
-                        act = bool(ctrl["alarm_cmd"])
-                        self.state["alarm_active"] = act
-                        if not act:
-                            self.state["sos_manual"] = False
-                        ctrl["alarm_cmd"] = None
-                        self.control_file.write_text(json.dumps(ctrl), encoding="utf-8")
-            except Exception:
-                pass
-
         with self._lock:
+            if self.control_file.exists():
+                try:
+                    mtime_ns = self.control_file.stat().st_mtime_ns
+                    if mtime_ns != self._last_ctrl_mtime_ns:
+                        self._last_ctrl_mtime_ns = mtime_ns
+                        ctrl = json.loads(self.control_file.read_text(encoding="utf-8-sig"))
+                        if "scenario" in ctrl and ctrl["scenario"] in self.SCENARIOS:
+                            self.state["scenario"] = ctrl["scenario"]
+                        if "distance_m" in ctrl:
+                            self.state["distance_m"] = float(ctrl["distance_m"])
+                        if "nlos" in ctrl:
+                            self.state["nlos"] = bool(ctrl["nlos"])
+                        if "alarm_cmd" in ctrl and ctrl["alarm_cmd"] is not None:
+                            act = bool(ctrl["alarm_cmd"])
+                            self.state["alarm_active"] = act
+                            if not act:
+                                self.state["sos_manual"] = False
+                                if self.state["scenario"] in ("SOS_BUTTON_HOLD", "FALL_EMERGENCY"):
+                                    self.state["scenario"] = "STATIONARY"
+                            self._sync_control_file_locked()
+                except Exception:
+                    pass
+
             scenario = str(self.state["scenario"])
             dist = float(self.state["distance_m"])
             nlos = bool(self.state["nlos"])
@@ -163,7 +192,7 @@ class VirtualYoloUnoCluster:
         )
 
         with self._lock:
-            self.state["rx_packets"] += WINDOW_SAMPLES // 4  # ~10 packets per 0.5s step (20 Hz)
+            self.state["rx_packets"] += WINDOW_SAMPLES // 4
             sos_now = bool(self.state["sos_manual"]) or (scenario == "SOS_BUTTON_HOLD")
             if sos_now:
                 self.state["alarm_active"] = True
@@ -174,6 +203,7 @@ class VirtualYoloUnoCluster:
 
         return {
             "ts_ms": int(time.time() * 1000),
+            "node1_online": True,
             "scenario_ground_truth": scenario,
             "physical_label": phys_label,
             "temp_c": temp_c,
@@ -218,7 +248,9 @@ class VirtualYoloUnoCluster:
                         c.sendall(wire)
                         try:
                             rx = c.recv(1024)
-                            if rx:
+                            if rx == b"":
+                                dead.append(c)
+                            elif rx:
                                 for ln in rx.decode("utf-8", errors="ignore").splitlines():
                                     self.apply_rpc_line(ln)
                         except socket.timeout:
@@ -234,13 +266,20 @@ class VirtualYoloUnoCluster:
                                 d.close()
                             except OSError:
                                 pass
-                time.sleep(step_interval_sec)
+                self._stop_evt.wait(step_interval_sec)
 
         threading.Thread(target=_accept_loop, daemon=True).start()
         threading.Thread(target=_stream_loop, daemon=True).start()
 
     def stop(self) -> None:
         self._stop_evt.set()
+        with self._lock:
+            for c in self._clients:
+                try:
+                    c.close()
+                except OSError:
+                    pass
+            self._clients.clear()
         if getattr(self, "_srv_sock", None) is not None:
             try:
                 self._srv_sock.close()
@@ -256,8 +295,8 @@ if __name__ == "__main__":
 
     sim = VirtualYoloUnoCluster(tcp_port=args.tcp_port)
     sim.set_scenario(args.scenario)
-    sim.start_background()
-    print(f"[Virtual YoloUNO Simulator] Streaming 20 Hz CSI on tcp://127.0.0.1:{args.tcp_port}")
+    sim.start_background(step_interval_sec=0.40)
+    print(f"[VirtualYoloUNO] Streaming 20 Hz CSI & DHT20 on 127.0.0.1:{args.tcp_port} (scenario={args.scenario})...")
     try:
         while True:
             time.sleep(1.0)

@@ -1,11 +1,33 @@
 {
   "title": "HCMUT IoT HK261 - Smart Fall Detection & Room Monitoring Dashboard",
   "configuration": {
-    "description": "Remote Monitoring, DHT20 Environment, Gateway AI Fall Detection & Buzzer RPC Control (T11, T12, T13, T15)",
+    "description": "Remote Monitoring, DHT20 Environment, Gateway AI Fall Detection & Local Alert RPC Control (T11, T12, T13, T15)",
+    "states": {
+      "default": {
+        "name": "Smart Room Monitoring",
+        "root": true,
+        "layouts": {
+          "main": {
+            "widgets": {
+              "w_safety_card": {"sizeX": 12, "sizeY": 5, "row": 0, "col": 0},
+              "w_env_card": {"sizeX": 12, "sizeY": 5, "row": 0, "col": 12},
+              "w_timeseries_ai": {"sizeX": 24, "sizeY": 6, "row": 5, "col": 0},
+              "w_rpc_alarm_switch": {"sizeX": 10, "sizeY": 5, "row": 11, "col": 0},
+              "w_alarms_table": {"sizeX": 14, "sizeY": 5, "row": 11, "col": 10}
+            },
+            "gridSettings": {
+              "backgroundColor": "#eeeeee",
+              "columns": 24,
+              "margin": 10
+            }
+          }
+        }
+      }
+    },
     "entityAliases": {
       "alias_node2_rx": {
         "id": "alias_node2_rx",
-        "alias": "YoloUNO Node 2 (CSI Rx & Alarm)",
+        "alias": "YoloUNO Node 2 (CSI Rx & Alert)",
         "filter": {
           "type": "singleEntity",
           "resolveMultiple": false,
@@ -32,11 +54,11 @@
       "w_safety_card": {
         "isSystemType": true,
         "bundleAlias": "cards",
-        "typeAlias": "simple_card",
+        "typeAlias": "entities_table",
         "type": "latest",
-        "title": "1. Room Status & AI Fall Classification (T09)",
-        "sizeX": 8,
-        "sizeY": 4,
+        "title": "1. Room Status, AI Fall Detection & Hardware Health (T09)",
+        "sizeX": 12,
+        "sizeY": 5,
         "row": 0,
         "col": 0,
         "config": {
@@ -47,8 +69,11 @@
               "dataKeys": [
                 {"name": "csi_state", "type": "timeseries", "label": "AI State (Random Forest)"},
                 {"name": "ai_conf", "type": "timeseries", "label": "AI Confidence"},
-                {"name": "signal_std", "type": "timeseries", "label": "CSI Signal Std"},
-                {"name": "signal_range", "type": "timeseries", "label": "Peak-to-Peak (Max - Min)"}
+                {"name": "signal_std", "type": "timeseries", "label": "Denoised CSI Std"},
+                {"name": "signal_range", "type": "timeseries", "label": "Peak-to-Peak (Max - Min)"},
+                {"name": "alarm_active", "type": "timeseries", "label": "Alarm Active"},
+                {"name": "sos_triggered", "type": "timeseries", "label": "SOS Button"},
+                {"name": "node2_online", "type": "timeseries", "label": "Node 2 Online"}
               ]
             }
           ]
@@ -57,13 +82,13 @@
       "w_env_card": {
         "isSystemType": true,
         "bundleAlias": "cards",
-        "typeAlias": "simple_card",
+        "typeAlias": "entities_table",
         "type": "latest",
         "title": "2. I2C DHT20 Environment & ESP-NOW Link (T01, T06)",
-        "sizeX": 8,
-        "sizeY": 4,
+        "sizeX": 12,
+        "sizeY": 5,
         "row": 0,
-        "col": 8,
+        "col": 12,
         "config": {
           "datasources": [
             {
@@ -72,7 +97,8 @@
               "dataKeys": [
                 {"name": "room_temp_c", "type": "timeseries", "label": "Room Temperature (°C)", "units": "°C"},
                 {"name": "room_humi_rh", "type": "timeseries", "label": "Relative Humidity (%RH)", "units": "%"},
-                {"name": "pkt_loss_pct", "type": "timeseries", "label": "ESP-NOW Packet Loss (%)", "units": "%"}
+                {"name": "pkt_loss_pct", "type": "timeseries", "label": "ESP-NOW Packet Loss (%)", "units": "%"},
+                {"name": "node1_online", "type": "timeseries", "label": "Node 1 Online"}
               ]
             }
           ]
@@ -84,9 +110,9 @@
         "typeAlias": "basic_timeseries",
         "type": "timeseries",
         "title": "3. Real-Time CSI Fluctuation & AI Confidence Chart",
-        "sizeX": 16,
+        "sizeX": 24,
         "sizeY": 6,
-        "row": 4,
+        "row": 5,
         "col": 0,
         "config": {
           "timewindow": {"realtime": {"timewindowMs": 120000, "interval": 1000}},
@@ -108,10 +134,10 @@
         "bundleAlias": "control_widgets",
         "typeAlias": "switch_control",
         "type": "rpc",
-        "title": "4. Remote Switch Control: Buzzer Alarm ON / OFF (T08, T11)",
-        "sizeX": 8,
+        "title": "4. Remote Alert Control: Node 2 LCD & Traffic Light ON / OFF (T08, T11)",
+        "sizeX": 10,
         "sizeY": 5,
-        "row": 10,
+        "row": 11,
         "col": 0,
         "config": {
           "targetDeviceAliasIds": ["alias_node2_rx"],
@@ -121,9 +147,9 @@
             "retrieveValueMethod": "rpc",
             "getValueMethod": "getAlarm",
             "setValueMethod": "setAlarm",
-            "parseValueFunction": "return data ? true : false;",
+            "parseValueFunction": "return (data && typeof data === 'object') ? Boolean(data.value !== undefined ? data.value : data.alarm_active) : Boolean(data);",
             "convertValueFunction": "return value;",
-            "title": "Buzzer Alarm (GPIO10)",
+            "title": "Local Alert — LCD & Traffic Light (Node 2)",
             "showOnOffLabels": true
           }
         }
@@ -134,10 +160,10 @@
         "typeAlias": "alarms_table",
         "type": "alarm",
         "title": "5. Emergency Fall & SOS Alarm Log (T12, T13)",
-        "sizeX": 8,
+        "sizeX": 14,
         "sizeY": 5,
-        "row": 10,
-        "col": 8,
+        "row": 11,
+        "col": 10,
         "config": {
           "alarmSource": {
             "type": "entity",

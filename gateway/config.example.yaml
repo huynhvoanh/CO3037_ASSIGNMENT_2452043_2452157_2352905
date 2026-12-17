@@ -19,6 +19,9 @@ ai_engine:
   # Lightweight scikit-learn Random Forest model running directly on PC CPU (T09)
   model_path: "ai_training/models/fall_rf_model.joblib"
   fall_threshold: 0.80
+  # Optional hotfix demo mode: ANY disturbance across the LOS beam between Node 1 & Node 2 triggers FALL
+  los_tripwire_mode: false
+  tripwire_std_threshold: 0.85
 
 coreiot:
   host: "app.coreiot.io"
