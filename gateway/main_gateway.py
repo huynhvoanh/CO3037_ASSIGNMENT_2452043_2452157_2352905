@@ -128,8 +128,26 @@ class LocalIoTGatewayService:
         self._pending_state: str = ""
         self._pending_count: int = 0
         self._fall_hold_until: float = 0.0
+        self._alarm_active: bool = False
+        self._last_rpc_alarm_ts: float = 0.0
         self._stop_evt = threading.Event()
         self._virtual_sim: VirtualYoloUnoCluster | None = None
+
+    def _write_live_state_atomic(self, live_obj: dict) -> None:
+        """Windows-safe atomic write for `live_state.json` with short PermissionError retry."""
+        payload = json.dumps(live_obj, ensure_ascii=False)
+        tmp_path = self._live_state_path.with_suffix(".tmp")
+        tmp_path.write_text(payload, encoding="utf-8")
+        for _ in range(5):
+            try:
+                tmp_path.replace(self._live_state_path)
+                return
+            except PermissionError:
+                time.sleep(0.02)
+        try:
+            self._live_state_path.write_text(payload, encoding="utf-8")
+        except OSError:
+            pass
 
     def poll_ui_commands(self) -> None:
         """Read pending UI RPC commands (`ui_commands.jsonl`) so Alarm ON/OFF works in BOTH serial & simulator modes."""
