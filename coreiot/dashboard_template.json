@@ -105,20 +105,27 @@
       },
       "w_rpc_alarm_switch": {
         "isSystemType": true,
-        "bundleAlias": "gpio_widgets",
-        "typeAlias": "basic_gpio_control",
+        "bundleAlias": "control_widgets",
+        "typeAlias": "switch_control",
         "type": "rpc",
-        "title": "4. Remote RPC Control: Buzzer Alarm ON / OFF (T08, T11)",
+        "title": "4. Remote Switch Control: Buzzer Alarm ON / OFF (T08, T11)",
         "sizeX": 8,
         "sizeY": 5,
         "row": 10,
         "col": 0,
         "config": {
           "targetDeviceAliasIds": ["alias_node2_rx"],
-          "requestTimeout": 2000,
-          "switchPanelObjects": [
-            {"name": "Buzzer Alarm (GPIO10)", "method": "setAlarm"}
-          ]
+          "requestTimeout": 5000,
+          "settings": {
+            "initialValue": false,
+            "retrieveValueMethod": "rpc",
+            "getValueMethod": "getAlarm",
+            "setValueMethod": "setAlarm",
+            "parseValueFunction": "return data ? true : false;",
+            "convertValueFunction": "return value;",
+            "title": "Buzzer Alarm (GPIO10)",
+            "showOnOffLabels": true
+          }
         }
       },
       "w_alarms_table": {

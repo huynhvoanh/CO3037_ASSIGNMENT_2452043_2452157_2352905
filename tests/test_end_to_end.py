@@ -126,9 +126,28 @@ def test_end_to_end_gateway_rulechain_rpc_and_n01_history(tmp_path: Path):
         assert tg_file.exists() and len(tg_file.read_text(encoding="utf-8").splitlines()) >= 1
         assert mqtt_file.exists() and gw.coreiot.published_count >= 2
 
-        # 4. Test Downlink RPC (`RPC:ALARM:0`) via CoreIOT and via UI command inbox (`ui_commands.jsonl`) (`T08`)
+        # 4. Test Downlink Switch RPC (`getAlarm`/`getValue`/`setAlarm`/`setValue`) & Shared Attribute (`T08`)
+        assert gw.coreiot.inject_simulated_rpc("YoloUNO_Node2_Rx", "getAlarm") is True
+        assert gw.coreiot.inject_simulated_rpc("YoloUNO_Node2_Rx", "getValue") is True
+
         rpc_reply = gw.coreiot.inject_simulated_rpc("YoloUNO_Node2_Rx", "setAlarm", False)
         assert rpc_reply["executed_rpc"] == "RPC:ALARM:0"
+        assert rpc_reply["alarm_active"] is False
+        assert sim.state["alarm_active"] is False
+        assert gw.coreiot.inject_simulated_rpc("YoloUNO_Node2_Rx", "getAlarm") is False
+
+        # Test default ThingsBoard Switch Control RPC (`setValue` with boolean & string)
+        rpc_on = gw.coreiot.inject_simulated_rpc("YoloUNO_Node2_Rx", "setValue", True)
+        assert rpc_on["executed_rpc"] == "RPC:ALARM:1"
+        assert sim.state["alarm_active"] is True
+        rpc_off_str = gw.coreiot.inject_simulated_rpc("YoloUNO_Node2_Rx", "setValue", "false")
+        assert rpc_off_str["executed_rpc"] == "RPC:ALARM:0"
+        assert sim.state["alarm_active"] is False
+
+        # Test CoreIOT Single Switch via Shared Attribute `alarm_active`
+        gw.handle_downlink_rpc("YoloUNO_Node2_Rx", "sharedAttributesUpdate", {"alarm_active": True})
+        assert sim.state["alarm_active"] is True
+        gw.handle_downlink_rpc("YoloUNO_Node2_Rx", "sharedAttributesUpdate", {"alarm_active": False})
         assert sim.state["alarm_active"] is False
 
         (tmp_path / "rt" / "ui_commands.jsonl").write_text(
@@ -138,6 +157,7 @@ def test_end_to_end_gateway_rulechain_rpc_and_n01_history(tmp_path: Path):
         gw.poll_ui_commands()
         assert sim.state["alarm_active"] is True
         assert gw._downlink_queue[-1].strip() == "RPC:ALARM:1"
+        assert res_fall["node2"]["alarm_active"] is True
 
         # 5. Test single-frame Serial streaming path (40 single frames -> 1 AI prediction)
         gw._csi_ring.clear()
@@ -149,7 +169,22 @@ def test_end_to_end_gateway_rulechain_rpc_and_n01_history(tmp_path: Path):
             )
         assert single_out is not None and single_out["node2"]["csi_state"] == "FALL"
 
-        # 6. Test simple RuleChain logic directly (`T12`)
+        # 6. Test Node 1 unplugged heartbeat (Node 2 stays online & SOS still triggers CoreIOT + event log!)
+        hb_ok = gw.process_incoming_packet(
+            {"ts_ms": 5000, "heartbeat": True, "node1_online": False, "temp_c": 27.5, "humi_rh": 65.0, "alarm_active": False, "sos": False},
+            force_publish=True,
+        )
+        assert hb_ok is not None and hb_ok["node1_online"] is False
+        assert hb_ok["node2"]["csi_state"] == "OFFLINE_NO_NODE1"
+        assert hb_ok["rulechain"]["triggered"] is False
+
+        hb_sos = gw.process_incoming_packet(
+            {"ts_ms": 6000, "heartbeat": True, "node1_online": False, "temp_c": 27.5, "humi_rh": 65.0, "alarm_active": True, "sos": True},
+            force_publish=True,
+        )
+        assert hb_sos is not None and hb_sos["rulechain"]["alarm_type"] == "CRITICAL_SOS_EMERGENCY"
+
+        # 7. Test simple RuleChain logic directly (`T12`)
         rc_fall = evaluate_coreiot_rulechain_logic({"csi_state": "FALL", "ai_conf": 0.92, "fall_threshold": 0.80})
         assert rc_fall["alarm_type"] == "CRITICAL_FALL_EMERGENCY"
         rc_sos = evaluate_coreiot_rulechain_logic({"csi_state": "STATIONARY", "ai_conf": 0.90, "sos_triggered": True})

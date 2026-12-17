@@ -1,7 +1,7 @@
 {
   "ruleChain": {
     "additionalInfo": {
-      "description": "HCMUT IoT HK261 - Simple Fall & SOS Alert RuleChain (T12, T13)"
+      "description": "HCMUT IoT HK261 - Complete Fall & SOS Alert RuleChain with Dashboard RPC & Telegram (T12, T13)"
     },
     "name": "Smart_Room_Fall_Alert_RuleChain",
     "type": "CORE",
@@ -14,9 +14,9 @@
     "nodes": [
       {
         "additionalInfo": {
-          "description": "Route Post telemetry messages",
+          "description": "Route telemetry, client attributes, and dashboard RPC requests",
           "layoutX": 220,
-          "layoutY": 160
+          "layoutY": 220
         },
         "type": "org.thingsboard.rule.engine.filter.TbMsgTypeSwitchNode",
         "name": "Message Type Switch",
@@ -28,8 +28,8 @@
       {
         "additionalInfo": {
           "description": "Save CSI AI & DHT20 telemetry into CoreIOT database",
-          "layoutX": 480,
-          "layoutY": 160
+          "layoutX": 500,
+          "layoutY": 120
         },
         "type": "org.thingsboard.rule.engine.telemetry.TbMsgTimeseriesNode",
         "name": "Save Room Telemetry",
@@ -42,9 +42,38 @@
       },
       {
         "additionalInfo": {
+          "description": "Persist client attributes (alarm_active, fall_threshold, ai_model)",
+          "layoutX": 500,
+          "layoutY": 250
+        },
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgAttributesNode",
+        "name": "Save Client Attributes",
+        "debugMode": false,
+        "configuration": {
+          "scope": "CLIENT_SCOPE",
+          "notifyDevice": false,
+          "sendAttributesUpdatedNotification": false,
+          "updateAttributesOnlyOnValueChange": true
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Forward Dashboard Switch RPC (setAlarm / getAlarm / setState) to Gateway",
+          "layoutX": 500,
+          "layoutY": 380
+        },
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
+        "name": "Handle Dashboard RPC",
+        "debugMode": false,
+        "configuration": {
+          "timeoutInSeconds": 10
+        }
+      },
+      {
+        "additionalInfo": {
           "description": "Simple condition check: FALL or SOS (T12)",
-          "layoutX": 760,
-          "layoutY": 160
+          "layoutX": 780,
+          "layoutY": 120
         },
         "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
         "name": "Check FALL or SOS?",
@@ -56,23 +85,23 @@
       },
       {
         "additionalInfo": {
-          "description": "Build simple Telegram notification text",
-          "layoutX": 1040,
-          "layoutY": 160
+          "description": "Build Telegram notification text & set metadata.alarm_type",
+          "layoutX": 1050,
+          "layoutY": 120
         },
         "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
         "name": "Format Alert Message",
         "debugMode": true,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "if (msg.sos_triggered === true) {\n    msg.alarm_type = 'CRITICAL_SOS_EMERGENCY';\n    msg.text = '[SOS EMERGENCY] Manual SOS button was held on Node 2! Room Temp: ' + msg.room_temp_c + 'C.';\n} else {\n    msg.alarm_type = 'CRITICAL_FALL_EMERGENCY';\n    msg.text = '[FALL EMERGENCY] Human FALL detected in the monitored room! AI Confidence: ' + Math.round(Number(msg.ai_conf || 0) * 100) + '%, Room Temp: ' + msg.room_temp_c + 'C.';\n}\nreturn {msg: msg, metadata: metadata, msgType: msgType};"
+          "jsScript": "if (msg.sos_triggered === true) {\n    msg.alarm_type = 'CRITICAL_SOS_EMERGENCY';\n    msg.text = '[SOS EMERGENCY] Manual SOS button was held on Node 2! Room Temp: ' + msg.room_temp_c + 'C.';\n} else {\n    msg.alarm_type = 'CRITICAL_FALL_EMERGENCY';\n    msg.text = '[FALL EMERGENCY] Human FALL detected in the monitored room! AI Confidence: ' + Math.round(Number(msg.ai_conf || 0) * 100) + '%, Room Temp: ' + msg.room_temp_c + 'C.';\n}\nmetadata.alarm_type = msg.alarm_type;\nreturn {msg: msg, metadata: metadata, msgType: msgType};"
         }
       },
       {
         "additionalInfo": {
           "description": "Create persistent CoreIOT Alarm on Dashboard (T11, T12)",
-          "layoutX": 1340,
-          "layoutY": 70
+          "layoutX": 1360,
+          "layoutY": 40
         },
         "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
         "name": "Create CoreIOT Alarm",
@@ -90,9 +119,30 @@
       },
       {
         "additionalInfo": {
+          "description": "Load telegramBotToken & telegramChatId from Node 2 Server Attributes",
+          "layoutX": 1360,
+          "layoutY": 160
+        },
+        "type": "org.thingsboard.rule.engine.metadata.TbGetAttributesNode",
+        "name": "Load Telegram Config",
+        "debugMode": false,
+        "configuration": {
+          "tellFailureIfAbsent": false,
+          "clientAttributeNames": [],
+          "sharedAttributeNames": [],
+          "serverAttributeNames": [
+            "telegramBotToken",
+            "telegramChatId"
+          ],
+          "latestTsKeyNames": [],
+          "getLatestValueWithTs": false
+        }
+      },
+      {
+        "additionalInfo": {
           "description": "Send emergency message via Telegram Bot REST API (T13)",
-          "layoutX": 1340,
-          "layoutY": 180
+          "layoutX": 1660,
+          "layoutY": 160
         },
         "type": "org.thingsboard.rule.engine.rest.TbRestApiCallNode",
         "name": "Send Telegram Alert (T13)",
@@ -110,9 +160,23 @@
       },
       {
         "additionalInfo": {
+          "description": "Format Downlink RPC JSON {method: setAlarm, params: true}",
+          "layoutX": 1360,
+          "layoutY": 280
+        },
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "Build Buzzer RPC",
+        "debugMode": false,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return {msg: {method: 'setAlarm', params: true}, metadata: metadata, msgType: msgType};"
+        }
+      },
+      {
+        "additionalInfo": {
           "description": "Send Downlink RPC to Gateway -> Node 2 to turn ON buzzer (T08, T15)",
-          "layoutX": 1340,
-          "layoutY": 290
+          "layoutX": 1660,
+          "layoutY": 280
         },
         "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
         "name": "Turn ON Buzzer via RPC",
@@ -124,11 +188,15 @@
     ],
     "connections": [
       {"fromIndex": 0, "toIndex": 1, "type": "Post telemetry"},
-      {"fromIndex": 1, "toIndex": 2, "type": "Success"},
-      {"fromIndex": 2, "toIndex": 3, "type": "True"},
-      {"fromIndex": 3, "toIndex": 4, "type": "Success"},
-      {"fromIndex": 3, "toIndex": 5, "type": "Success"},
-      {"fromIndex": 3, "toIndex": 6, "type": "Success"}
+      {"fromIndex": 0, "toIndex": 2, "type": "Post attributes"},
+      {"fromIndex": 0, "toIndex": 3, "type": "RPC Request to Device"},
+      {"fromIndex": 1, "toIndex": 4, "type": "Success"},
+      {"fromIndex": 4, "toIndex": 5, "type": "True"},
+      {"fromIndex": 5, "toIndex": 6, "type": "Success"},
+      {"fromIndex": 5, "toIndex": 7, "type": "Success"},
+      {"fromIndex": 7, "toIndex": 8, "type": "Success"},
+      {"fromIndex": 5, "toIndex": 9, "type": "Success"},
+      {"fromIndex": 9, "toIndex": 10, "type": "Success"}
     ],
     "ruleChainConnections": null
   }
