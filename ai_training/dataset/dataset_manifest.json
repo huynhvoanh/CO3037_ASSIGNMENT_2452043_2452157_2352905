@@ -1,10 +1,10 @@
 {
-  "total_windows": 3200,
+  "total_windows": 4000,
   "samples_per_class": {
-    "EMPTY": 800,
-    "STATIONARY": 800,
-    "WALKING": 800,
-    "FALL": 800
+    "EMPTY": 1000,
+    "STATIONARY": 1000,
+    "WALKING": 1000,
+    "FALL": 1000
   },
   "window_frames": 40,
   "sampling_rate_hz": 20.0,

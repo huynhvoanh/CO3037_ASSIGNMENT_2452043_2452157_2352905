@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import time
@@ -27,19 +28,39 @@ CLASS_HINTS = {
     "FALL": "Guc / nga NHANH trong 0.4s dau, sau do NAM/GIU BAT DONG 1.5s con lai!",
 }
 
+KNOWN_USB_VIDS = ("303A:", "10C4:", "1A86:", "0403:")
+
+
+def _port_sort_key(p) -> tuple[int, int]:
+    hwid = (p.hwid or "").upper()
+    m = re.search(r"(\d+)$", p.device or "")
+    prio = 0 if "303A:1001" in hwid else (1 if any(v in hwid for v in KNOWN_USB_VIDS) else 2)
+    return (prio, int(m.group(1)) if m else 9999)
+
 
 def detect_node2_port(baudrate: int = 115200) -> str | None:
-    candidates = [p.device for p in list_ports.comports()]
+    all_ports = sorted(list_ports.comports(), key=_port_sort_key)
+    candidates = [
+        p.device
+        for p in all_ports
+        if any(v in (p.hwid or "").upper() for v in KNOWN_USB_VIDS)
+        or "USB" in (p.description or "").upper()
+    ]
     for port in candidates:
         try:
-            with serial.Serial(port=port, baudrate=baudrate, timeout=0.6) as ser:
-                t_end = time.time() + 1.8
+            with serial.Serial(port=port, baudrate=baudrate, timeout=0.4) as ser:
+                t_end = time.time() + 2.0
                 while time.time() < t_end:
                     line = ser.readline().decode("utf-8", errors="ignore").strip()
-                    if line.startswith("{") and '"amps_52"' in line:
+                    if not line.startswith("{"):
+                        continue
+                    try:
                         pkt = json.loads(line)
-                        if isinstance(pkt.get("amps_52"), list) and len(pkt["amps_52"]) == NUM_SUBCARRIERS:
-                            return port
+                    except json.JSONDecodeError:
+                        continue
+                    amps = pkt.get("amps_52")
+                    if isinstance(amps, list) and len(amps) == NUM_SUBCARRIERS:
+                        return port
         except Exception:
             continue
     return None
@@ -56,7 +77,6 @@ def main() -> None:
     print("=" * 68)
     print("  HCMUT IoT HK261 - Real-Room Pure-CPU AI Calibrator (~2 minutes)")
     print("=" * 68)
-    print("LUU Y: Hay DONG cua so `start_demo.bat` truoc khi chay (de giai phong cong COM)!\n")
 
     port = args.port
     if port.upper() == "AUTO":
@@ -64,7 +84,7 @@ def main() -> None:
         found = detect_node2_port(args.baud)
         if not found:
             print("[ERROR] Khong tim thay Node 2 dang phat CSI (`amps_52`).")
-            print("        Hay kiem tra da cam 2 board va DONG `start_demo.bat` chua!")
+            print("        Hay kiem tra da cam CA 2 board (Node 1 + Node 2) va DONG `start_demo.bat` chua!")
             sys.exit(1)
         port = found
     print(f"  -> Da tim thay Node 2 tai: {port} @ {args.baud} bps!\n")
@@ -91,10 +111,10 @@ def main() -> None:
             replace_existing=True,
         )
 
-    print("\n[3/3] Dang train lai model Random Forest (100% CPU) ket hop du lieu phong that...")
+    print("\n[3/3] Dang train lai model Random Forest (100% CPU, chong data leakage)...")
     base_dir = AI_DIR / "dataset"
-    if not (base_dir / "fall.csv").exists():
-        generate_csv_dataset(base_dir, samples_per_class=800)
+    if not all((base_dir / f"{c.lower()}.csv").exists() for c in CLASS_NAMES):
+        generate_csv_dataset(base_dir, samples_per_class=1000)
 
     models_dir = AI_DIR / "models"
     generic_backup = models_dir / "fall_rf_model_generic.joblib"
@@ -107,10 +127,10 @@ def main() -> None:
         models_dir=models_dir,
         artifacts_dir=AI_DIR / "artifacts",
         extra_real_dir=real_dir,
-        real_weight_copies=10,
+        real_weight_copies=8,
     )
     print("\n" + "=" * 68)
-    print(f"  HOAN TAT CALIBRATE PHONG THAT (100% CPU)!")
+    print("  HOAN TAT CALIBRATE PHONG THAT (100% CPU)!")
     print(f"  Accuracy : {metrics['rf_accuracy']*100:.2f}% | Fall F1: {metrics['rf_fall_f1']*100:.2f}%")
     print(f"  CPU Infer: {metrics['rf_single_infer_ms']:.2f} ms/window")
     print("  Bay gio hay double-click `start_demo.bat` de demo ngay!")
