@@ -1,32 +1,43 @@
 #include "LiquidCrystal_I2C.h"
+
 #include <Arduino.h>
 #include <Wire.h>
 #include <inttypes.h>
 
-LiquidCrystal_I2C::LiquidCrystal_I2C(uint8_t lcd_addr, uint8_t lcd_cols, uint8_t lcd_rows, uint8_t charsize) {
-  _addr = lcd_addr;
-  _cols = lcd_cols;
-  _rows = lcd_rows;
-  _charsize = charsize;
-  _backlightval = LCD_BACKLIGHT;
-  _i2cErrors = 0;
+LiquidCrystal_I2C::LiquidCrystal_I2C(uint8_t lcd_Addr, uint8_t lcd_cols,
+                                     uint8_t lcd_rows)
+    : _Addr(lcd_Addr), _displayfunction(LCD_4BITMODE | LCD_2LINE | LCD_5x8DOTS),
+      _displaycontrol(LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF),
+      _displaymode(LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT),
+      _cols(lcd_cols > 0 ? lcd_cols : 16),
+      _rows((lcd_rows >= 1 && lcd_rows <= 4) ? lcd_rows : 2),
+      _backlightval(LCD_BACKLIGHT), _errCount(0), _lastErr(0) {}
+
+void LiquidCrystal_I2C::init() { init_priv(); }
+
+void LiquidCrystal_I2C::init_priv() {
+  // Caller configures Wire.begin(SDA, SCL, freq) so ESP32-S3 GPIO11/12 & 50kHz
+  // stay intact!
+  _displayfunction = LCD_4BITMODE | LCD_1LINE | LCD_5x8DOTS;
+  begin(_cols, _rows);
 }
 
-void LiquidCrystal_I2C::begin() {
-  // Keep Wire pins configured by caller (GPIO11 SDA / GPIO12 SCL on OhStem YoloUNO)
+void LiquidCrystal_I2C::begin(uint8_t cols, uint8_t lines, uint8_t dotsize) {
+  _cols = (cols > 0) ? cols : 16;
+  _rows = (lines >= 1 && lines <= 4) ? lines : 2;
   _displayfunction = LCD_4BITMODE | LCD_1LINE | LCD_5x8DOTS;
   if (_rows > 1) {
     _displayfunction |= LCD_2LINE;
   }
-  if ((_charsize != 0) && (_rows == 1)) {
+  if ((dotsize != 0) && (_rows == 1)) {
     _displayfunction |= LCD_5x10DOTS;
   }
 
   delay(50);
   expanderWrite(_backlightval);
-  delay(500);
+  delay(50); // Compact stabilization wait (avoids 500ms loop freeze during recovery)
 
-  // HD44780 Figure 24: guaranteed reset from 8-bit OR desynced 4-bit into 4-bit mode
+  // HD44780 4-bit initialization sequence
   write4bits(0x03 << 4);
   delayMicroseconds(4500);
   write4bits(0x03 << 4);
@@ -34,7 +45,6 @@ void LiquidCrystal_I2C::begin() {
   write4bits(0x03 << 4);
   delayMicroseconds(150);
   write4bits(0x02 << 4);
-  delayMicroseconds(150);
 
   command(LCD_FUNCTIONSET | _displayfunction);
   _displaycontrol = LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF;
@@ -48,18 +58,18 @@ void LiquidCrystal_I2C::begin() {
 
 void LiquidCrystal_I2C::clear() {
   command(LCD_CLEARDISPLAY);
-  delayMicroseconds(2500);
+  delayMicroseconds(2000);
 }
 
 void LiquidCrystal_I2C::home() {
   command(LCD_RETURNHOME);
-  delayMicroseconds(2500);
+  delayMicroseconds(2000);
 }
 
 void LiquidCrystal_I2C::setCursor(uint8_t col, uint8_t row) {
-  int row_offsets[] = {0x00, 0x40, 0x14, 0x54};
+  static const int row_offsets[4] = {0x00, 0x40, 0x14, 0x54};
   if (row >= _rows) {
-    row = _rows - 1;
+    row = (uint8_t)(_rows - 1);
   }
   command(LCD_SETDDRAMADDR | (col + row_offsets[row]));
 }
@@ -94,6 +104,42 @@ void LiquidCrystal_I2C::blink() {
   command(LCD_DISPLAYCONTROL | _displaycontrol);
 }
 
+void LiquidCrystal_I2C::scrollDisplayLeft() {
+  command(LCD_CURSORSHIFT | LCD_DISPLAYMOVE | LCD_MOVELEFT);
+}
+
+void LiquidCrystal_I2C::scrollDisplayRight() {
+  command(LCD_CURSORSHIFT | LCD_DISPLAYMOVE | LCD_MOVERIGHT);
+}
+
+void LiquidCrystal_I2C::leftToRight() {
+  _displaymode |= LCD_ENTRYLEFT;
+  command(LCD_ENTRYMODESET | _displaymode);
+}
+
+void LiquidCrystal_I2C::rightToLeft() {
+  _displaymode &= ~LCD_ENTRYLEFT;
+  command(LCD_ENTRYMODESET | _displaymode);
+}
+
+void LiquidCrystal_I2C::autoscroll() {
+  _displaymode |= LCD_ENTRYSHIFTINCREMENT;
+  command(LCD_ENTRYMODESET | _displaymode);
+}
+
+void LiquidCrystal_I2C::noAutoscroll() {
+  _displaymode &= ~LCD_ENTRYSHIFTINCREMENT;
+  command(LCD_ENTRYMODESET | _displaymode);
+}
+
+void LiquidCrystal_I2C::createChar(uint8_t location, uint8_t charmap[]) {
+  location &= 0x7;
+  command(LCD_SETCGRAMADDR | (location << 3));
+  for (int i = 0; i < 8; i++) {
+    write(charmap[i]);
+  }
+}
+
 void LiquidCrystal_I2C::noBacklight() {
   _backlightval = LCD_NOBACKLIGHT;
   expanderWrite(0);
@@ -104,15 +150,9 @@ void LiquidCrystal_I2C::backlight() {
   expanderWrite(0);
 }
 
-bool LiquidCrystal_I2C::getBacklight() {
-  return _backlightval == LCD_BACKLIGHT;
-}
+void LiquidCrystal_I2C::command(uint8_t value) { send(value, 0); }
 
-inline void LiquidCrystal_I2C::command(uint8_t value) {
-  send(value, 0);
-}
-
-inline size_t LiquidCrystal_I2C::write(uint8_t value) {
+size_t LiquidCrystal_I2C::write(uint8_t value) {
   send(value, Rs);
   return 1;
 }
@@ -129,19 +169,19 @@ void LiquidCrystal_I2C::write4bits(uint8_t value) {
   pulseEnable(value);
 }
 
-void LiquidCrystal_I2C::expanderWrite(uint8_t _data) {
-  if (_addr == 0)
-    return;
-  Wire.beginTransmission(_addr);
-  Wire.write((int)(_data) | _backlightval);
-  if (Wire.endTransmission() != 0) {
-    ++_i2cErrors;
+void LiquidCrystal_I2C::expanderWrite(uint8_t data) {
+  Wire.beginTransmission(_Addr);
+  Wire.write((uint8_t)(data | _backlightval));
+  uint8_t err = Wire.endTransmission();
+  if (err != 0) {
+    _errCount++;
+    _lastErr = err;
   }
 }
 
-void LiquidCrystal_I2C::pulseEnable(uint8_t _data) {
-  expanderWrite(_data | En);
+void LiquidCrystal_I2C::pulseEnable(uint8_t data) {
+  expanderWrite(data | En);
   delayMicroseconds(2);
-  expanderWrite(_data & ~En);
-  delayMicroseconds(60);
+  expanderWrite(data & ~En);
+  delayMicroseconds(50);
 }

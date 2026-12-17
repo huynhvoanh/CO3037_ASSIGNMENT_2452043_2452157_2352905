@@ -1,12 +1,12 @@
-#ifndef FDB_LIQUID_CRYSTAL_I2C_H
-#define FDB_LIQUID_CRYSTAL_I2C_H
+#ifndef LiquidCrystal_I2C_h
+#define LiquidCrystal_I2C_h
 
-#include <inttypes.h>
+#include <Arduino.h>
 #include <Print.h>
+#include <Wire.h>
+#include <inttypes.h>
 
-// Official HCMUT Lab 3 LiquidCrystal_I2C driver (OhStem LCD 1602 @ 0x21)
-// Adapted to preserve custom ESP32-S3 Wire.begin(SDA, SCL, freq) pins and track I2C ACK errors.
-
+// Commands
 #define LCD_CLEARDISPLAY 0x01
 #define LCD_RETURNHOME 0x02
 #define LCD_ENTRYMODESET 0x04
@@ -16,11 +16,13 @@
 #define LCD_SETCGRAMADDR 0x40
 #define LCD_SETDDRAMADDR 0x80
 
+// Flags for display entry mode
 #define LCD_ENTRYRIGHT 0x00
 #define LCD_ENTRYLEFT 0x02
 #define LCD_ENTRYSHIFTINCREMENT 0x01
 #define LCD_ENTRYSHIFTDECREMENT 0x00
 
+// Flags for display on/off control
 #define LCD_DISPLAYON 0x04
 #define LCD_DISPLAYOFF 0x00
 #define LCD_CURSORON 0x02
@@ -28,11 +30,13 @@
 #define LCD_BLINKON 0x01
 #define LCD_BLINKOFF 0x00
 
+// Flags for display/cursor shift
 #define LCD_DISPLAYMOVE 0x08
 #define LCD_CURSORMOVE 0x00
 #define LCD_MOVERIGHT 0x04
 #define LCD_MOVELEFT 0x00
 
+// Flags for function set
 #define LCD_8BITMODE 0x10
 #define LCD_4BITMODE 0x00
 #define LCD_2LINE 0x08
@@ -40,23 +44,19 @@
 #define LCD_5x10DOTS 0x04
 #define LCD_5x8DOTS 0x00
 
+// Flags for backlight control
 #define LCD_BACKLIGHT 0x08
 #define LCD_NOBACKLIGHT 0x00
 
-#define En B00000100
-#define Rw B00000010
-#define Rs B00000001
+#define En 0x04 // Enable bit
+#define Rw 0x02 // Read/Write bit
+#define Rs 0x01 // Register select bit
 
 class LiquidCrystal_I2C : public Print {
 public:
-  LiquidCrystal_I2C(uint8_t lcd_addr, uint8_t lcd_cols, uint8_t lcd_rows, uint8_t charsize = LCD_5x8DOTS);
-
-  void setAddress(uint8_t lcd_addr) { _addr = lcd_addr; }
-  uint8_t getAddress() const { return _addr; }
-  uint32_t getErrorCount() const { return _i2cErrors; }
-  void resetErrorCount() { _i2cErrors = 0; }
-
-  void begin();
+  LiquidCrystal_I2C(uint8_t lcd_Addr, uint8_t lcd_cols, uint8_t lcd_rows);
+  void begin(uint8_t cols, uint8_t rows, uint8_t charsize = LCD_5x8DOTS);
+  void setAddr(uint8_t lcd_Addr) { _Addr = lcd_Addr; }
   void clear();
   void home();
   void noDisplay();
@@ -65,27 +65,42 @@ public:
   void blink();
   void noCursor();
   void cursor();
+  void scrollDisplayLeft();
+  void scrollDisplayRight();
+  void leftToRight();
+  void rightToLeft();
   void noBacklight();
   void backlight();
-  bool getBacklight();
+  void autoscroll();
+  void noAutoscroll();
+  void createChar(uint8_t, uint8_t[]);
   void setCursor(uint8_t, uint8_t);
-  virtual size_t write(uint8_t);
+  size_t write(uint8_t) override;
   void command(uint8_t);
+  void init();
+
+  uint32_t getErrorCount() const { return _errCount; }
+  uint8_t getLastError() const { return _lastErr; }
+  void clearErrorCount() {
+    _errCount = 0;
+    _lastErr = 0;
+  }
 
 private:
+  void init_priv();
   void send(uint8_t, uint8_t);
   void write4bits(uint8_t);
   void expanderWrite(uint8_t);
   void pulseEnable(uint8_t);
-  uint8_t _addr;
+  uint8_t _Addr;
   uint8_t _displayfunction;
   uint8_t _displaycontrol;
   uint8_t _displaymode;
   uint8_t _cols;
   uint8_t _rows;
-  uint8_t _charsize;
   uint8_t _backlightval;
-  uint32_t _i2cErrors;
+  uint32_t _errCount;
+  uint8_t _lastErr;
 };
 
 #endif

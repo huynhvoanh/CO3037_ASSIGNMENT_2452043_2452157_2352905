@@ -44,15 +44,14 @@ static const uint8_t NODE2_RX_MAC_ADDR[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
 // Official OhStem YoloUNO ESP32-S3 pinout (variants/yolo_uno/pins_arduino.h v3.1.3):
 //   I2C1: SDA=GPIO11, SCL=GPIO12 | D3=GPIO6, D4=GPIO7 | D5=GPIO8, D6=GPIO9 | RGB=GPIO45
 #define NODE2_I2C_SDA_PIN       11          // I2C1 SDA -> OhStem LCD 16x2 I2C (0x21)
-#define NODE2_I2C_SCL_PIN       12          // I2C1 SCL -> OhStem LCD 16x2 I2C (100 kHz)
+#define NODE2_I2C_SCL_PIN       12          // I2C1 SCL -> OhStem LCD 16x2 I2C (50 kHz)
 #define NODE2_LCD_I2C_ADDR      0x21        // OhStem LCD 16x2 I2C default address (auto-probes 0x21/0x27/0x3F)
 #define NODE2_TL_PIN_D5         8           // Grove D6-D5 -> D5 = GPIO8 (Traffic Light Bit 0 / IN1)
 #define NODE2_TL_PIN_D6         9           // Grove D6-D5 -> D6 = GPIO9 (Traffic Light Bit 1 / IN2)
 #define NODE2_BTN_PIN_D3        6           // Grove D4-D3 -> D3 = GPIO6 (SOS / Mute Button SIG1)
 #define NODE2_BTN_PIN_D4        7           // Grove D4-D3 -> D4 = GPIO7 (SOS / Mute Button SIG2)
-#define NODE2_ONBOARD_RGB_PIN   45          // GPIO45 -> Onboard WS2812B LED on YoloUNO
+#define NODE2_RGB_LED_PIN       45          // GPIO45 -> Onboard WS2812B LED on YoloUNO
 #define NODE2_ONBOARD_LED_PIN   48          // GPIO48 -> Onboard single LED (D13)
-#define NODE2_SOS_BTN_PIN       6           // Primary SOS button pin (D3 = GPIO6)
-#define NODE2_SOS_HOLD_MS       3000        // Hold 3 seconds for SOS alert; short press to mute alarm
+#define NODE2_SOS_HOLD_MS       3000        // Hold 3 seconds for SOS alert; short tap to mute/resync LCD
 
 #endif // IOT_BTL_CONFIG_EXAMPLE_H
