@@ -69,51 +69,69 @@ def synthesize_csi_window(
         )
         amps += breath[:, None] * sc_weights[None, :]
 
-        if hard_negative == "sit_fast" or (hard_negative is None and rng.random() < 0.25):
-            subtype = "sit_fast"
-            t0 = rng.uniform(0.45, 1.15)
-            bump = np.exp(-0.5 * ((t - t0) / 0.16) ** 2) * rng.uniform(3.2, 5.8) * dist_scale * motion_scale
-            fidget = np.where(
-                t > t0 + 0.18,
-                rng.uniform(1.1, 2.3) * dist_scale * motion_scale * np.sin(2.0 * np.pi * rng.uniform(1.2, 2.6) * t),
-                0.0,
+        if hard_negative in ("sit_fast", "sit_fast_then_still") or (
+            hard_negative is None and rng.random() < 0.30
+        ):
+            is_still_sit = (hard_negative == "sit_fast_then_still") or (
+                hard_negative is None and rng.random() < 0.50
             )
+            subtype = "sit_fast_then_still" if is_still_sit else "sit_fast"
+            t0 = rng.uniform(0.45, 1.15)
+            bump = np.exp(-0.5 * ((t - t0) / 0.16) ** 2) * rng.uniform(3.0, 5.6) * dist_scale * motion_scale
+            if is_still_sit:
+                fidget = np.zeros_like(t)
+            else:
+                fidget = np.where(
+                    t > t0 + 0.18,
+                    rng.uniform(1.1, 2.3) * dist_scale * motion_scale * np.sin(2.0 * np.pi * rng.uniform(1.2, 2.6) * t),
+                    0.0,
+                )
             amps += (bump + fidget)[:, None] * sc_weights[None, :]
         noise_std = rng.uniform(0.38, 0.78)
 
     elif label == "WALKING":
         f_step = rng.uniform(1.2, 3.4)
         ph0 = rng.uniform(0, 6.28)
-        walk_amp = rng.uniform(3.2, 8.2) * dist_scale * motion_scale
+        walk_amp = rng.uniform(3.0, 8.2) * dist_scale * motion_scale
         walk_wave = (
             walk_amp * np.sin(2.0 * np.pi * f_step * t + ph0)
             + 0.45 * walk_amp * np.cos(2.0 * np.pi * (2.0 * f_step) * t + ph0 + 0.8)
         )
-        envelope = 0.72 + 0.28 * np.sin(2.0 * np.pi * 0.55 * t + rng.uniform(0, 6.28))
-        amps += (walk_wave * envelope)[:, None] * sc_weights[None, :]
+        if hard_negative == "walk_then_stop" or (hard_negative is None and rng.random() < 0.28):
+            subtype = "walk_then_stop"
+            t_stop = rng.uniform(0.65, 1.48)
+            decel = 1.0 / (1.0 + np.exp((t - t_stop) / 0.08))
+            standing_breath = (
+                rng.uniform(0.4, 1.1) * dist_scale * motion_scale * np.sin(2.0 * np.pi * 0.32 * t)
+            )
+            amps += (walk_wave * decel + standing_breath * (1.0 - decel))[:, None] * sc_weights[None, :]
+        else:
+            envelope = 0.72 + 0.28 * np.sin(2.0 * np.pi * 0.55 * t + rng.uniform(0, 6.28))
+            amps += (walk_wave * envelope)[:, None] * sc_weights[None, :]
         noise_std = rng.uniform(0.45, 0.95)
 
     elif label == "FALL":
-        fall_dur = rng.uniform(0.24, 0.55)
-        t_start = rng.uniform(0.20, 1.52 - fall_dur)
+        fall_dur = rng.uniform(0.22, 0.50)
+        t_start = rng.uniform(0.22, 1.52 - fall_dur)
         t_impact = t_start + fall_dur
 
         fall_sig = np.zeros_like(t)
         pre_mask = t < t_start
-        fall_sig[pre_mask] = rng.uniform(0.5, 1.6) * dist_scale * motion_scale * np.sin(2.0 * np.pi * 1.5 * t[pre_mask])
+        fall_sig[pre_mask] = rng.uniform(0.4, 1.4) * dist_scale * motion_scale * np.sin(2.0 * np.pi * 1.2 * t[pre_mask])
 
         burst_mask = (t >= t_start) & (t <= t_impact)
-        tau = (t[burst_mask] - t_start) / max(fall_dur, 1e-3)
-        burst_amp = rng.uniform(8.0, 18.5) * dist_scale * motion_scale
+        tau = np.clip((t[burst_mask] - t_start) / max(fall_dur, 1e-3), 0.0, 1.0)
+        env = np.maximum(0.0, np.sin(np.pi * tau))
+        burst_amp = rng.uniform(9.0, 19.0) * dist_scale * motion_scale
 
         if rng.random() < 0.35:
             subtype = "fast_slump"
             polarity = float(rng.choice([-1.0, 1.0]))
-            fall_sig[burst_mask] = polarity * burst_amp * (np.sin(np.pi * tau) ** 0.70)
+            fall_sig[burst_mask] = polarity * burst_amp * (env ** 0.70)
         else:
             fall_sig[burst_mask] = (
                 burst_amp
-                * (np.sin(np.pi * tau) ** 0.75)
+                * (env ** 0.75)
                 * np.sin(2.0 * np.pi * rng.uniform(3.2, 6.2) * (t[burst_mask] - t_start) + 0.6)
             )
 
@@ -125,13 +143,26 @@ def synthesize_csi_window(
         amps += (fall_sig + floor_shift)[:, None] * sc_weights[None, :]
         noise_std = rng.uniform(0.32, 0.68)
 
+    if rng.random() < 0.35:
+        noise_std = noise_std * rng.uniform(1.15, 1.55)
     amps += rng.normal(0.0, noise_std, size=amps.shape)
 
-    if rng.random() < 0.25:
-        spike_idx = int(rng.integers(1, WINDOW_SAMPLES - 1))
-        amps[spike_idx] += rng.uniform(2.5, 5.5) * motion_scale
+    if rng.random() < 0.40:
+        n_agc = int(rng.integers(2, 7))
+        agc_idx = rng.integers(0, WINDOW_SAMPLES, size=n_agc)
+        agc_mult = rng.choice([-1.0, 1.0], size=n_agc) * rng.uniform(0.06, 0.18, size=n_agc) + 1.0
+        amps[agc_idx] *= agc_mult[:, None]
+
+    if rng.random() < 0.35:
+        n_sp = int(rng.integers(1, 3))
+        for _ in range(n_sp):
+            spike_idx = int(rng.integers(1, WINDOW_SAMPLES - 1))
+            amps[spike_idx] += rng.uniform(2.5, 6.5) * motion_scale
 
     amps = np.clip(amps, 0.5, 120.0).astype(np.float32)
+
+    if rng.random() < 0.45:
+        amps[:, 21:31] = 0.0
     rssi_dbm = int(
         np.clip(-44.0 - 18.0 * np.log10(max(0.8, dist)) - (7.0 if is_nlos else 0.0) + rng.normal(0, 1.5), -88, -32)
     )

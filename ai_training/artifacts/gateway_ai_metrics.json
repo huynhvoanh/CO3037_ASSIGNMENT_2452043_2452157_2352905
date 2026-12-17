@@ -1,77 +1,79 @@
 {
-  "primary_model": "RandomForestClassifier (scikit-learn CPU, 18 features)",
-  "model_path": "E:\\HK261\\IoT\\ASSIGNMENT\\CO3037_ASSIGNMENT_2452043_2452157_2352905\\ai_training\\models\\fall_rf_model.joblib",
-  "total_windows": 3200,
+  "primary_model": "RandomForestClassifier (scikit-learn CPU, 20 features)",
+  "model_path": "ai_training/models/fall_rf_model.joblib",
+  "total_windows": 4000,
   "real_blended_windows": 0,
-  "train_windows": 2560,
-  "test_windows": 640,
-  "rf_accuracy": 0.9938,
-  "rf_macro_f1": 0.9937,
-  "rf_fall_f1": 0.9969,
-  "rf_cv5_macro_f1": 0.9869,
-  "rf_train_seconds": 1.096,
-  "rf_single_infer_ms": 22.652,
-  "hgb_comparison_accuracy": 0.9969,
-  "hgb_comparison_macro_f1": 0.9969,
-  "mlp_comparison_accuracy": 0.9953,
-  "mlp_comparison_macro_f1": 0.9953,
+  "train_windows": 3200,
+  "test_windows": 800,
+  "rf_accuracy": 0.9637,
+  "rf_macro_f1": 0.9638,
+  "rf_fall_f1": 0.962,
+  "rf_cv5_macro_f1": 0.9594,
+  "rf_train_seconds": 1.391,
+  "rf_single_infer_ms": 23.474,
+  "hgb_comparison_accuracy": 0.9675,
+  "hgb_comparison_macro_f1": 0.9676,
+  "mlp_comparison_accuracy": 0.97,
+  "mlp_comparison_macro_f1": 0.9702,
   "feature_importance": {
-    "std_all": 0.0828,
-    "range_all": 0.0313,
-    "max_range_sc": 0.0536,
-    "activity_mean": 0.1075,
-    "activity_std": 0.01,
-    "activity_max": 0.025,
-    "delta_mean": 0.0925,
-    "delta_max": 0.1069,
-    "std_first_half": 0.0156,
-    "std_second_half": 0.0182,
-    "post_peak_std": 0.0334,
-    "peak_to_tail_ratio": 0.1684,
-    "rel_std": 0.0179,
-    "rel_range": 0.0124,
-    "rel_delta_max": 0.0764,
-    "burst_crest_factor": 0.0374,
-    "active_frac": 0.066,
-    "raw_lag1_corr": 0.0446
+    "std_all": 0.0634,
+    "range_all": 0.0356,
+    "max_range_sc": 0.0345,
+    "activity_mean": 0.0892,
+    "activity_std": 0.0558,
+    "activity_max": 0.0608,
+    "delta_mean": 0.0645,
+    "delta_max": 0.0729,
+    "std_first_half": 0.0126,
+    "std_second_half": 0.0165,
+    "post_peak_std": 0.0601,
+    "peak_to_tail_ratio": 0.0855,
+    "rel_std": 0.0248,
+    "rel_range": 0.0122,
+    "rel_delta_max": 0.0441,
+    "burst_crest_factor": 0.0195,
+    "active_frac": 0.0354,
+    "raw_lag1_corr": 0.0608,
+    "pre_peak_std": 0.0277,
+    "delta_crest": 0.124
   },
   "classification_report": {
     "EMPTY": {
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1-score": 1.0,
-      "support": 160.0
+      "precision": 0.9949748743718593,
+      "recall": 0.99,
+      "f1-score": 0.9924812030075187,
+      "support": 200.0
     },
     "STATIONARY": {
-      "precision": 0.9815950920245399,
-      "recall": 1.0,
-      "f1-score": 0.9907120743034056,
-      "support": 160.0
+      "precision": 0.9504950495049505,
+      "recall": 0.96,
+      "f1-score": 0.9552238805970149,
+      "support": 200.0
     },
     "WALKING": {
-      "precision": 1.0,
-      "recall": 0.975,
-      "f1-score": 0.9873417721518988,
-      "support": 160.0
+      "precision": 0.9362745098039216,
+      "recall": 0.955,
+      "f1-score": 0.9455445544554455,
+      "support": 200.0
     },
     "FALL": {
-      "precision": 0.9937888198757764,
-      "recall": 1.0,
-      "f1-score": 0.9968847352024922,
-      "support": 160.0
+      "precision": 0.9743589743589743,
+      "recall": 0.95,
+      "f1-score": 0.9620253164556962,
+      "support": 200.0
     },
-    "accuracy": 0.99375,
+    "accuracy": 0.96375,
     "macro avg": {
-      "precision": 0.9938459779750791,
-      "recall": 0.99375,
-      "f1-score": 0.9937346454144491,
-      "support": 640.0
+      "precision": 0.9640258520099265,
+      "recall": 0.9637499999999999,
+      "f1-score": 0.9638187386289188,
+      "support": 800.0
     },
     "weighted avg": {
-      "precision": 0.993845977975079,
-      "recall": 0.99375,
-      "f1-score": 0.9937346454144492,
-      "support": 640.0
+      "precision": 0.9640258520099263,
+      "recall": 0.96375,
+      "f1-score": 0.963818738628919,
+      "support": 800.0
     }
   }
 }

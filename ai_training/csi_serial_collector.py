@@ -1,20 +1,9 @@
-"""
-Serial / Simulator CSI CSV Data Collection Tool (`T05`).
-
-Two modes:
-  1. Physical Hardware Mode (`--mode serial --port COM4 --baud 115200`):
-     Reads live 20 Hz CSI JSONL lines directly from YoloUNO #2 over USB Serial
-     and saves labeled 2.0-second windows (40 frames) into CSV files ready for
-     `ai_training/train_gateway_ai.py --dataset-dir ai_training/dataset/real`!
-  2. Simulator Mode (`--mode simulator`):
-     Generates simulated windows into CSV so the team can test `T05` before wiring boards.
-"""
-
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import math
 import time
 from pathlib import Path
 import numpy as np
@@ -29,6 +18,10 @@ CSV_HEADER = (
 )
 
 
+def _needs_csv_header(csv_path: Path, replace_existing: bool) -> bool:
+    return replace_existing or (not csv_path.exists()) or (csv_path.stat().st_size == 0)
+
+
 def collect_from_serial(
     port: str,
     baudrate: int,
@@ -38,15 +31,17 @@ def collect_from_serial(
     distance_m: float = 2.0,
     countdown_sec: int = 3,
     replace_existing: bool = False,
+    window_timeout_sec: float = 10.0,
 ) -> int:
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     mode = "w" if replace_existing else "a"
-    write_header = replace_existing or (not out_csv.exists())
+    write_header = _needs_csv_header(out_csv, replace_existing)
     recorded = 0
+    base_sample_id = int(time.time() * 1000)
 
     print(f"[CSI Collector T05] Opening {port} @ {baudrate} bps for class '{label}' ({num_windows} windows)...")
     print(f"  -> Saving directly to: {out_csv}")
-    with serial.Serial(port=port, baudrate=baudrate, timeout=2.0) as ser, out_csv.open(
+    with serial.Serial(port=port, baudrate=baudrate, timeout=0.5) as ser, out_csv.open(
         mode, newline="", encoding="utf-8"
     ) as f_csv:
         writer = csv.writer(f_csv)
@@ -60,10 +55,17 @@ def collect_from_serial(
                     print(f"  Starting in {sec}...", flush=True)
                     time.sleep(1.0)
                 print(f"  >>> RECORDING '{label}' (2.0s) NOW! <<<", flush=True)
-                ser.reset_input_buffer()
+            ser.reset_input_buffer()
 
             buf_frames: list[tuple[dict, list[float]]] = []
+            deadline = time.time() + max(4.0, float(window_timeout_sec))
             while len(buf_frames) < WINDOW_SAMPLES:
+                if time.time() > deadline:
+                    raise TimeoutError(
+                        f"Timed out waiting for {WINDOW_SAMPLES} CSI frames on {port} "
+                        f"(got {len(buf_frames)}/{WINDOW_SAMPLES} in {window_timeout_sec:.0f}s). "
+                        "Check that Node 1 is powered on and transmitting on Channel 6!"
+                    )
                 raw_line = ser.readline().decode("utf-8", errors="ignore").strip()
                 if not raw_line.startswith("{"):
                     continue
@@ -75,9 +77,15 @@ def collect_from_serial(
                 amps = pkt.get("amps_52")
                 if not isinstance(amps, list) or len(amps) != NUM_SUBCARRIERS:
                     continue
-                buf_frames.append((pkt, [float(v) for v in amps]))
+                try:
+                    sc_vals = [float(v) for v in amps]
+                except (TypeError, ValueError):
+                    continue
+                if not all(math.isfinite(v) for v in sc_vals):
+                    continue
+                buf_frames.append((pkt, sc_vals))
 
-            sample_id = int(time.time() * 1000) % 1_000_000
+            sample_id = base_sample_id + recorded
             amps_arr = np.array([sc_vals for _, sc_vals in buf_frames[:WINDOW_SAMPLES]], dtype=np.float32)
             stats = compute_signal_summary(amps_arr)
 
@@ -100,7 +108,7 @@ def collect_from_serial(
             recorded += 1
             print(
                 f"  -> Saved window {recorded}/{num_windows} | "
-                f"Signal Std={stats['signal_std']:.2f}, Max-Min={stats['signal_range']:.2f}"
+                f"Denoised Std={stats['signal_std']:.2f}, Max-Min={stats['signal_range']:.2f}"
             )
 
     return recorded
@@ -116,8 +124,9 @@ def collect_from_simulator(
 ) -> int:
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     mode = "w" if replace_existing else "a"
-    write_header = replace_existing or (not out_csv.exists())
+    write_header = _needs_csv_header(out_csv, replace_existing)
     rng = np.random.default_rng(seed)
+    base_sample_id = int(time.time() * 1000)
 
     with out_csv.open(mode, newline="", encoding="utf-8") as f_csv:
         writer = csv.writer(f_csv)
@@ -125,12 +134,13 @@ def collect_from_simulator(
             writer.writerow(CSV_HEADER)
 
         for w_idx in range(num_windows):
+            sample_id = base_sample_id + w_idx
             win = synthesize_csi_window(label=label, rng=rng, distance_m=distance_m)
             amps = win["amps_52"]
             for f_idx in range(WINDOW_SAMPLES):
                 writer.writerow(
                     [
-                        w_idx,
+                        sample_id,
                         f_idx,
                         label,
                         win["subtype"],
@@ -149,7 +159,7 @@ def collect_from_simulator(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CSI Serial / Simulator CSV Collector (T05)")
     parser.add_argument("--mode", choices=["serial", "simulator"], default="serial")
-    parser.add_argument("--port", default="COM4", help="USB Serial port of YoloUNO #2 (e.g., COM4)")
+    parser.add_argument("--port", default="COM6", help="USB Serial port of YoloUNO #2 (e.g., COM6)")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--label", choices=CLASS_NAMES, default="FALL")
     parser.add_argument("--windows", type=int, default=20)
