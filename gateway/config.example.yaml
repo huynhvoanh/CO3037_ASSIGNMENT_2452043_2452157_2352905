@@ -1,0 +1,39 @@
+# ============================================================================
+# PC Local IoT Gateway Configuration Template (`gateway/config.example.yaml`)
+# Copy to `gateway/config.yaml` when adding real tokens (ignored by .gitignore).
+# Works out-of-the-box in `simulator` + Offline Mock Sync mode without hardware!
+# ============================================================================
+
+gateway:
+  # "simulator" -> Run virtual YoloUNO #1 + #2 simulator (no physical boards required)
+  # "serial"    -> Read live 115200 bps USB Serial stream from physical YoloUNO #2
+  source_mode: "simulator"
+  serial_port: "COM4"
+  serial_baudrate: 115200
+  simulator_tcp_host: "127.0.0.1"
+  simulator_tcp_port: 19550
+  telemetry_interval_sec: 1.0
+  runtime_dir: "gateway/runtime"
+
+ai_engine:
+  # Lightweight scikit-learn Random Forest model running directly on PC CPU (T09)
+  model_path: "ai_training/models/fall_rf_model.joblib"
+  fall_threshold: 0.80
+
+coreiot:
+  host: "app.coreiot.io"
+  port: 1883
+  use_tls: false
+  # Paste Gateway Access Token from CoreIOT (Device with `IsGateway = true`)
+  gateway_token: "REPLACE_WITH_YOUR_COREIOT_GATEWAY_ACCESS_TOKEN"
+  node1_device_name: "YoloUNO_Node1_Tx"
+  node2_device_name: "YoloUNO_Node2_Rx"
+  device_profile: "Smart_Room_Fall_Profile"
+  # Automatically switch to Offline Mock Sync journal when placeholder token is detected
+  mock_if_placeholder_token: true
+
+telegram_alert:
+  enabled: false
+  bot_token: "REPLACE_WITH_TELEGRAM_BOT_TOKEN"
+  chat_id: "REPLACE_WITH_FAMILY_GROUP_CHAT_ID"
+  cooldown_seconds: 15.0
