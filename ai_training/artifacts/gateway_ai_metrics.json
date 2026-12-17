@@ -1,67 +1,77 @@
 {
-  "primary_model": "RandomForestClassifier (scikit-learn CPU)",
+  "primary_model": "RandomForestClassifier (scikit-learn CPU, 18 features)",
   "model_path": "E:\\HK261\\IoT\\ASSIGNMENT\\CO3037_ASSIGNMENT_2452043_2452157_2352905\\ai_training\\models\\fall_rf_model.joblib",
-  "total_windows": 1200,
-  "train_windows": 960,
-  "test_windows": 240,
-  "rf_accuracy": 0.9958,
-  "rf_macro_f1": 0.9958,
-  "rf_fall_f1": 1.0,
-  "rf_train_seconds": 0.322,
-  "rf_single_infer_ms": 35.247,
-  "mlp_comparison_accuracy": 0.9917,
-  "mlp_comparison_macro_f1": 0.9917,
+  "total_windows": 3200,
+  "real_blended_windows": 0,
+  "train_windows": 2560,
+  "test_windows": 640,
+  "rf_accuracy": 0.9938,
+  "rf_macro_f1": 0.9937,
+  "rf_fall_f1": 0.9969,
+  "rf_cv5_macro_f1": 0.9869,
+  "rf_train_seconds": 1.096,
+  "rf_single_infer_ms": 22.652,
+  "hgb_comparison_accuracy": 0.9969,
+  "hgb_comparison_macro_f1": 0.9969,
+  "mlp_comparison_accuracy": 0.9953,
+  "mlp_comparison_macro_f1": 0.9953,
   "feature_importance": {
     "std_all": 0.0828,
-    "range_all": 0.0437,
-    "max_range_sc": 0.0764,
-    "activity_mean": 0.1113,
-    "activity_std": 0.0107,
-    "activity_max": 0.0346,
-    "delta_mean": 0.1106,
-    "delta_max": 0.1631,
-    "std_first_half": 0.0193,
-    "std_second_half": 0.0563,
-    "post_peak_std": 0.0925,
-    "peak_to_tail_ratio": 0.1988
+    "range_all": 0.0313,
+    "max_range_sc": 0.0536,
+    "activity_mean": 0.1075,
+    "activity_std": 0.01,
+    "activity_max": 0.025,
+    "delta_mean": 0.0925,
+    "delta_max": 0.1069,
+    "std_first_half": 0.0156,
+    "std_second_half": 0.0182,
+    "post_peak_std": 0.0334,
+    "peak_to_tail_ratio": 0.1684,
+    "rel_std": 0.0179,
+    "rel_range": 0.0124,
+    "rel_delta_max": 0.0764,
+    "burst_crest_factor": 0.0374,
+    "active_frac": 0.066,
+    "raw_lag1_corr": 0.0446
   },
   "classification_report": {
     "EMPTY": {
       "precision": 1.0,
       "recall": 1.0,
       "f1-score": 1.0,
-      "support": 60.0
+      "support": 160.0
     },
     "STATIONARY": {
-      "precision": 0.9836065573770492,
+      "precision": 0.9815950920245399,
       "recall": 1.0,
-      "f1-score": 0.9917355371900827,
-      "support": 60.0
+      "f1-score": 0.9907120743034056,
+      "support": 160.0
     },
     "WALKING": {
       "precision": 1.0,
-      "recall": 0.9833333333333333,
-      "f1-score": 0.9915966386554622,
-      "support": 60.0
+      "recall": 0.975,
+      "f1-score": 0.9873417721518988,
+      "support": 160.0
     },
     "FALL": {
-      "precision": 1.0,
+      "precision": 0.9937888198757764,
       "recall": 1.0,
-      "f1-score": 1.0,
-      "support": 60.0
+      "f1-score": 0.9968847352024922,
+      "support": 160.0
     },
-    "accuracy": 0.9958333333333333,
+    "accuracy": 0.99375,
     "macro avg": {
-      "precision": 0.9959016393442623,
-      "recall": 0.9958333333333333,
-      "f1-score": 0.9958330439613863,
-      "support": 240.0
+      "precision": 0.9938459779750791,
+      "recall": 0.99375,
+      "f1-score": 0.9937346454144491,
+      "support": 640.0
     },
     "weighted avg": {
-      "precision": 0.9959016393442623,
-      "recall": 0.9958333333333333,
-      "f1-score": 0.9958330439613863,
-      "support": 240.0
+      "precision": 0.993845977975079,
+      "recall": 0.99375,
+      "f1-score": 0.9937346454144492,
+      "support": 640.0
     }
   }
 }
